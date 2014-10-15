@@ -1,0 +1,111 @@
+
+INSTRUCTIONS POUR L'UTILISATION DE DARYL
+===============================================
+
+Les instructions pour l'installation des librairies et du noyau de calcul de
+Daryl se trouvent dans le fichier /Daryl/INSTALL
+
+EXÉCUTION DES TESTS DE VÉRIFICATION DU CODE
+-------------------------------------------
+
+Afin de s'assurer du bon fonctionnement du code, une banque de problèmes qui ont
+déjà été exécutés sont exécutés à nouveau afin de comparer les fichiers de
+solution.  Pour effectuer ces tests, il suffit de taper "make test" dans
+/Daryl/   Les résultats de ces tests sont écrits dans 
+/Daryl/tests/compare.res   Les résultats présentés dans ce fichier sont
+la distance en norme L2 entre les solutions obtenues et les solutions de
+référence.  Veuillez prendre note que les résultats fournis dans les dossiers 
+/Daryl/tests/ref/ ont été calculés avec un solveur qui peut être
+différent de celui que vous utilisez.  Il ne faut donc pas s'alarmer si la norme
+n'est pas 0.  Vous pouvez commencer à paniquer si c'est assez gros pour
+paniquer...
+
+EXÉCUTION DES PROBLÈMES
+-----------------------
+
+Les différents problèmes se trouvent tous dans le répertoitre
+/Daryl/pblms/   Chaque problème a son répertoire.  Pour exécuter un
+problème qui a déjà été préparé, il s'agit de:
+
+1) Entrer dans le répertoire du problème que vous voulez exécuter, par exemple
+   /Daryl/pblms/monprobleme/
+2) Taper "make maxwell" pour compiler l'exécutable associé à ce problème;
+3) Taper ./bin/Daryl.py monprobleme.data monprobleme.mesh
+
+POST-PROCESSING
+---------------
+
+Après l'exécution d'un problème, les fichiers solutions iter_*.sol sont créés
+dans /Daryl/pblms/monprobleme/sol/   Le fichier iter_0.sol contient la
+solution initiale et les autres donnent la solution à chaque pas de temps. Le
+format de ces fichiers est propre à Daryl.
+
+Afin de visualiser ces solutions, il faut d'abord utiliser un convertisseur qui
+permet de réécrire ces fichiers .sol en un format qui peut être lu par un
+logiciel de visualisation.  Deux convertisseurs sont disponibles en ce moment.
+/Daryl/pblms/monprobleme/bin/sol2vtk permet de convertir les fichiers
+.sol en format .vtk pour le visualisateur ParaView (http://www.paraview.org/).
+Le convertisseur /Daryl/pblms/monprobleme/bin/sol2vu permet de convertir
+les fichiers .sol en format .vu pour le visualisateur Vu (http://invisu.ca/).
+Cette façon de procéder facilite l'utilisation d'autres visualisateurs en
+écrivant d'autres convertisseurs.
+
+Pour convertir un fichier, il s'agit d'entrer dans le répertoire
+/Daryl/pblms/monprobleme/sol/  et taper:
+i)   ../bin/sol2vtk iter_X.sol  (pour convertir un .sol particulier en format .vtk)
+ii)  ../bin/sol2vu  iter_X.sol  (pour convertir un .sol particulier en format .vu)
+iii) ../bin/sol2vtk iter_*.sol  (pour convertir tous les .sol en format .vtk)
+iv)  ../bin/sol2vu  iter_*.sol  (pour convertir tous les .sol en format .vu)
+
+PRÉPARER UN NOUVEAU PROBLÈME
+----------------------------
+
+Pour créer un nouveau problème dans Daryl, nous avons besoin de cinq
+fichiers.  Nous suggérons de commencer par copier le répertoire d'un autre
+problème et de modifier les fichiers si nécessaire:
+
+i)   le Makefile qui est le même pour tous les répertoires de problèmes;
+ii)  le fichier UserDefine.f90 qui permet de définir les différentes conditions
+     limites et initiales, les différents termes sources ainsi que les
+     propriétés des matériaux.  Toutes les fonctions de ce fichier doivent
+     être définies.  La modification de ce fichier nécessite la recompilation du
+     problème ("make maxwell").
+iii) le fichier monprobleme.data qui contient tous les paramêtres liés à
+     l'exécution de Daryl.  Les experts peuvent modifier ce fichier
+     directement.  La plupart des usagers utiliseront l'interface Python
+     en tapant "/Daryl/pblms/monprobleme/bin/Daryl.py monprobleme.data".
+     La modification de ce fichier ne nécessite pas une recompilation.
+iv)  Le fichier monprobleme.geo définit la géométrie du domaine de calul pour la
+     génération du maillage à l'aide du logiciel Gmsh (http://geuz.org/gmsh/).
+     Daryl n'a pas besoin du fichier .geo mais il est utile de le
+     conserver pour générer de nouveaux maillages ou pour apporter des
+     modifications à la géométrie.  Gmsh permet aussi d'identifier les "tags"
+     associés aux faces du domaine, nécessaires pour déterminer les conditions
+     limites dans UserDefine.f90
+v)   Le fichier monprobleme.mesh est le maillage généré par Gmsh et sauvegardé
+     en format "INRIA Medit" (faire "Save As..." et non "Save Mesh" dans Gmsh).
+     C'est le seul format supporté.  Si vous voulez en utiliser un autre, vous
+     avez trois choix: écrire un convertisseur; écrire un autre module de
+     chargement; changer d'idée...;
+
+AJOUT DE PROBLÈMES DE VÉRIFICATION
+----------------------------------
+
+Tous les nouveaux problèmes de vérification ajoutés à cette banque doivent
+contenir les cinq fichiers nécessaires à l'exécution d'un problème dans
+/Daryl/tests/monpblmverif/ (voir section précédente).  De plus, vous
+devez ajouter les répertoires /Daryl/tests/monpblmverif/ref/ avec les
+fichiers de référence iter_*.ref pour le problème de vérification, ainsi que le
+répertoire /Daryl/tests/monpblmverif/sol/  Finalement, votre problème
+doit être ajouté dans /Daryl/tests/DarylTest.py
+
+MODIFICATIONS À Daryl
+----------------------------
+
+Ce code vient sans garantie ni support, tel que décrit dans le fichier LICENCE.
+
+IDENTIFICATION DE BUGS
+----------------------
+
+Si vous décelez la présence de bugs, veuillez en faire part aux participants du
+projet (cf. fichier LICENCE).

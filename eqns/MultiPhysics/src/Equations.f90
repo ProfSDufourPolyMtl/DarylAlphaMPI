@@ -1,0 +1,538 @@
+      module MultiPhysEqnsMod
+      use FluidDynResiduMod
+      use HeatResiduMod
+      use TransportResiduMod
+      use ElectroMagResiduMod 
+      use NodalInterpolationMod
+      use VectorialInterpolationMod
+      use ElementMod
+      
+      contains
+!----------------------------------------------------------------------!
+!                          IMPLEMENTATION                              !
+!----------------------------------------------------------------------!
+
+!======================================================================!
+! EQUATION DE NAVIER-STOKES                                            !
+!======================================================================!  
+      subroutine NavierStokes
+     &  (
+     &   RW, ED, U, dUdt, PhiU, BkGradPhiU, nbPhiU,  Uk, dUkDt, GradUk, 
+     &   GammaUk, P, PhiP, BkGradPhiP, nbPhiP, BkPsiH, BkCurlPsiH, 
+     &   nbPsiH, Hk, CurlHk, FDmuk, dFDmuk, FDnuTk, dFDnuTk, FDrhok,  
+     &   EMmuk, EMrhok, dEMrhok, convectionU, unsteady, Cj, time, 
+     &   ExtForce, Forcek, DForcek, gravity, GForcek, DGForcek, 
+     &   centrifugal, CentForcek, DCentForcek, CapForce, CapForcek, 
+     &   DCapForcek, coriolis, lorentz, Adim, nbQuad, Weight, jac, 
+     &   elDim, buildmat, diff, elMat, elRHS, err
+     &   )
+! ARGUMENTS
+      type(FDResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: U
+      double precision, dimension(:), intent(in)      :: dUdt
+      double precision, dimension(:,:), intent(in)    :: PhiU
+      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiU
+      integer, intent(in)                             :: nbPhiU
+      double precision, dimension(:,:), intent(in)    :: Uk
+      double precision, dimension(:,:), intent(in)    :: dUkdt
+      double precision, dimension(:,:,:), intent(in)  :: GradUk
+      double precision, dimension(:,:,:), intent(in)  :: GammaUk
+      double precision, dimension(:), intent(in)      :: P
+      double precision, dimension(:,:), intent(in)    :: PhiP
+      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiP
+      double precision, dimension(:,:,:), intent(in)  :: BkPsiH
+      double precision, dimension(:,:,:), intent(in)  :: BkCurlPsiH
+      integer, intent(in)                             :: nbPsiH
+      double precision, dimension(:,:), intent(in)    :: Hk
+      double precision, dimension(:,:), intent(in)    :: CurlHk
+      double precision, dimension(:), intent(in)      :: FDmuk
+      double precision, dimension(:,:), intent(in)    :: dFDmuk
+      double precision, dimension(:), intent(in)      :: FDnuTk
+      double precision, dimension(:,:), intent(in)    :: dFDnuTk
+      double precision, dimension(:), intent(in)      :: FDrhok
+      double precision, dimension(:), intent(in)      :: EMmuk
+      double precision, dimension(:), intent(in)      :: EMrhok
+      double precision, dimension(:,:), intent(in)    :: dEMrhok  
+      logical, intent(in)                             :: convectionU
+      logical, intent(in)                             :: unsteady
+      double precision, intent(in)                    :: Cj
+      double precision, intent(in)                    :: time
+      logical, intent(in)                             :: ExtForce
+      double precision, dimension(:,:), intent(in)    :: Forcek
+      double precision, dimension(:,:,:), intent(in)  :: DForcek
+      logical, intent(in)                             :: gravity 
+      double precision, dimension(:,:), intent(in)    :: GForcek
+      double precision, dimension(:,:,:), intent(in)  :: DGForcek
+      logical, intent(in)                             :: centrifugal
+      double precision, dimension(:,:), intent(in)    :: CentForcek
+      double precision, dimension(:,:,:), intent(in)  :: DCentForcek
+      logical, intent(in)                             :: CapForce
+      double precision, dimension(:,:), intent(in)    :: CapForcek
+      double precision, dimension(:,:,:), intent(in)  :: DCapForcek
+      logical, intent(in)                             :: coriolis
+      logical, intent(in)                             :: lorentz 
+      double precision, dimension(:), intent(in)      :: Adim
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      double precision, dimension(:), intent(in)      :: elDim
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err 
+      
+! VARIABLES
+      double precision, dimension(3)            :: Omega    
+      double precision                          :: rhoAvr
+      double precision                          :: muAvr
+      double precision                          :: CkAvr
+      double precision                          :: rhoCvAvr
+      double precision                          :: nuStab
+      double precision                          :: alphaStab
+      double precision                          :: betaStab
+      
+! INITIALISATION 
+! EQUATION DU MOUVEMENT      
+      rhoAvr = WeightAverage(FDrhok, nbQuad, Weight)
+      muAvr  = WeightAverage(FDmuk, nbQuad, Weight)
+      nuStab = muAvr/rhoAvr
+      
+! CONSTRUCTION DE LA MATRICE ELEMENTAIRE DU PROBLEME DE NAVIER-Stokes
+! LE TERME TRANSITOIRE
+      if(unsteady) then
+         call FDMassU
+     &   (
+     &   RW, ED, dUdt, PhiU, nbPhiU, Cj, FDrhok, Adim(1), nbQuad, 
+     &   Weight, jac, buildmat, diff, elMat, elRHS, err
+     &   )
+      endif
+
+! LE TERME DE CONVECTION 
+      if(convectionU)then
+         call FDConvectionU
+     &   (
+     &   RW, ED, U, PhiU, BkGradPhiU, nbPhiU, Uk, GradUk, FDrhok,  
+     &   Adim(2), nbQuad, Weight, jac, buildmat, diff, elMat, elRHS, err
+     &   )
+      endif
+
+! LE TERME VISQUEUX
+      call FDViscous
+     &  (
+     &  RW, ED, U, PhiU, BkGradPhiU, nbPhiU, Uk, GradUk, GammaUk, 
+     &  FDrhok, FDmuk, dFDmuk, FDnuTk, dFDnuTk, Adim(3), Adim(4), 
+     &  nbQuad, Weight, jac, buildmat, diff, elMat, elRHS, err
+     &  )
+     
+! LE TERME DE PRESSION ET DE CONTINUITE
+      call FDPressCont
+     &  (
+     &  RW, ED, U, PhiU, BkGradPhiU, nbPhiU, P, PhiP, nbPhiP, Adim(5), 
+     &  Adim(12), nbQuad, Weight, jac, buildmat, diff, elMat, elRHS, err
+     &  )
+
+! LE TERME DE FORCE
+! FORCE GRAVITATIONNELLE
+      if(gravity)then
+         call FDForce
+     &   (
+     &   RW, ED, PhiU, nbPhiU, GForcek, DGForcek, Adim(6), nbQuad,  
+     &   Weight, jac, buildmat, diff, elMat, elRHS, err
+     &   )
+      endif
+      
+! FORCE CENTRIFUGE
+      if(centrifugal)then
+         call FDForce
+     &   (
+     &   RW, ED, PhiU, nbPhiU, CentForcek, DCentForcek, Adim(7), nbQuad, 
+     &   Weight, jac, buildmat, diff, elMat, elRHS, err
+     &   )
+      endif
+      
+! LA FORCE DE CORIOLIS
+      if(coriolis)then
+         Omega = AngularVelocity(time)
+         call FDCoriolis
+     &   (
+     &   RW, ED, U, PhiU, nbPhiU, Omega, FDrhok, Adim(8), nbQuad, 
+     &   Weight, jac, buildmat, diff, elMat, elRHS, err
+     &   )
+      endif
+      
+! FORCE CAPILLAIRE
+      if(CapForce)then
+         call FDForce
+     &   (
+     &   RW, ED, PhiU, nbPhiU, CapForcek, DCapForcek, Adim(9), nbQuad, 
+     &   Weight, jac, buildmat, diff, elMat, elRHS, err
+     &   )
+      endif
+      
+! FORCE DE LORENTZ
+      if(lorentz)then
+         call FDLorentz
+     &   (
+     &   RW, ED, PhiU, nbPhiU, BkPsiH, BkCurlPsiH, nbPsiH, Hk, CurlHk,  
+     &   EMmuk, Adim(10), nbQuad, weight, jac, buildMat, diff, elMat, 
+     &   elRHS, err
+     &   )
+      endif
+
+
+! EVALUATION DES POINTS DE GAUSS SUR L'ELEMENT COURANT
+      if(ExtForce)then
+         call FDForce
+     &   (
+     &   RW, ED, PhiU, nbPhiU, Forcek, DForcek, Adim(11), nbQuad, 
+     &   Weight, jac, buildmat, diff, elMat, elRHS, err
+     &   )
+      endif
+      
+
+
+      err = OK()
+      return
+      end subroutine NavierStokes 
+!======================================================================!
+! EQUATION DE LA CHALEUR                                               !
+!======================================================================!      
+      subroutine Heat
+     &   (
+     &   RW, ED, T, dTdt, PhiT, BkGradPhiT, nbPhiT, GradTk, PhiU, 
+     &   BkGradPhiU, nbPhiU,  Uk, GammaUk, BkCurlPsiH, nbPsiH, CurlHk,  
+     &   FDrhok, FDmuk, dFDmuk, FDCvk, FDCkk, FDaTk, dFDaTk, 
+     &   convectionT, unsteady, Cj, time, ViscDiss, Joule, ExtForce, 
+     &   EMrhok, dEMrhok, Forcek, DForcek, Adim, nbQuad, Weight, jac, 
+     &   buildmat, diff, elMat, elRHS, err
+     &   )
+      implicit none 
+! ARGUMENTS
+      type(HTResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: T
+      double precision, dimension(:), intent(in)      :: dTdt
+      double precision, dimension(:,:), intent(in)    :: PhiT
+      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiT
+      double precision, dimension(:,:), intent(in)    :: GradTk
+      integer, intent(in)                             :: nbPhiT
+      double precision, dimension(:,:), intent(in)    :: PhiU
+      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiU
+      double precision, dimension(:,:), intent(in)    :: Uk
+      double precision, dimension(:,:,:), intent(in)  :: GammaUk
+      integer, intent(in)                             :: nbPhiU
+      double precision, dimension(:,:), intent(in)    :: CurlHk
+      double precision, dimension(:,:,:), intent(in)  :: BkCurlPsiH
+      integer, intent(in)                             :: nbPsiH
+      double precision, dimension(:), intent(in)      :: FDrhok
+      double precision, dimension(:), intent(in)      :: FDCvk
+      double precision, dimension(:), intent(in)      :: FDCkk
+      double precision, dimension(:), intent(in)      :: FDaTk
+      double precision, dimension(:,:), intent(in)    :: dFDaTk
+      double precision, dimension(:), intent(in)      :: FDmuk
+      double precision, dimension(:,:), intent(in)    :: dFDmuk
+      double precision, dimension(:), intent(in)      :: EMrhok
+      double precision, dimension(:,:), intent(in)    :: dEMrhok
+      logical, intent(in)                             :: convectionT 
+      logical, intent(in)                             :: unsteady
+      double precision, intent(in)                    :: Cj
+      double precision, intent(in)                    :: time
+      logical, intent(in)                             :: ViscDiss
+      logical, intent(in)                             :: Joule
+      logical, intent(in)                             :: ExtForce
+      double precision, dimension(:), intent(in)      :: Forcek
+      double precision, dimension(:,:), intent(in)    :: DForcek
+      double precision, dimension(:), intent(in)      :: Adim
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err   
+      
+! CONSTRUCTION DU SYSTEME ELEMENTAIRE ELEMENTAIRE 
+! LE TERME TRANSITOIRE
+      if(unsteady) then
+         call HTMassT
+     &   (
+     &   RW, ED, dTdt, PhiT, nbPhiT, FDrhok, FDCvk, Cj, Adim(13),  
+     &   nbQuad, weight, jac, buildMat, diff, elMat, elRHS, err
+     &   )
+      endif
+      
+! LE TERME DE CONVECTION 
+      if(convectionT)then 
+         call HTConvectionT
+     &   (
+     &   RW, ED, PhiU, nbPhiU, Uk, T, PhiT, BkGradPhiT, nbPhiT, GradTk, 
+     &   FDrhok, FDCvk, Adim(14), nbQuad, weight, jac, buildMat, diff,  
+     &   elMat, elRHS, err
+     &   )
+      endif 
+
+! LE TERME DE DIFFUSION
+      call HTDiffusionT
+     &  (
+     &  RW, ED, nbPhiU, T, BkGradPhiT, nbPhiT, GradTk, FDrhok, FDCvk, 
+     &  FDCkk, FDaTk, dFDaTk, Adim(15), Adim(16), nbQuad, weight, jac, 
+     &  buildMat, diff, elMat, elRHS, err
+     &  )
+           
+! LA DISSIPATION VISCUEUSE
+      if(ViscDiss)then 
+         call HTViscDiss
+     &   (
+     &   RW, ED, BkGradPhiU, nbPhiU, PhiT, nbPhiT, GammaUk, FDmuk, 
+     &   dFDmuk, Adim(17), nbQuad, weight, jac, buildMat, diff, elMat, 
+     &   elRHS, err
+     &   )
+      endif
+      
+! L'EFFET JOULE
+      if(Joule)then 
+         call HTJoule
+     &   (
+     &   RW, ED, PhiT, nbPhiT, BkCurlPsiH, nbPsiH, CurlHk, EMrhok, 
+     &   dEMrhok, Adim(18), nbQuad, weight, jac, buildMat, diff, elMat, 
+     &   elRHS, err
+     &   )
+      endif
+      
+! TERME SOURCE OU DE FORCE EXTERNE
+      if(ExtForce)then 
+         call HTForce
+     &   (
+     &   RW, ED, PhiT, nbPhiT, Forcek, DForcek, Adim(19), nbQuad, 
+     &   weight, jac, buildMat, diff, elMat, elRHS, err
+     &   )
+      endif
+
+      err = OK()
+      return      
+      end subroutine Heat
+!======================================================================!
+! EQUATION DE TRANSPORT                                                !
+!======================================================================!      
+      subroutine Transport
+     &   (
+     &   RW, ED, F, dFdt, PhiF, BkGradPhiF, nbPhiF, dFkdt, GradFk, FID, 
+     &   PhiU, BkGradPhiU, nbPhiU,  Uk, UNI, unsteady, Cj, time, 
+     &   ExtForce, Forcek, DForcek, SUPG, Adim, nbQuad, Weight, 
+     &   jac, elDim, buildmat, diff, elMat, elRHS, err
+     &   )
+! ARGUMENTS
+      type(TRResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: F
+      double precision, dimension(:), intent(in)      :: dFdt
+      double precision, dimension(:,:), intent(in)    :: PhiF
+      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiF
+      integer, intent(in)                             :: nbPhiF
+      double precision, dimension(:), intent(in)      :: dFkdt
+      double precision, dimension(:,:), intent(in)    :: GradFk
+      integer, intent(in)                             :: FID
+      double precision, dimension(:,:), intent(in)    :: PhiU
+      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiU
+      double precision, dimension(:,:), intent(in)    :: Uk
+      integer, intent(in)                             :: nbPhiU
+      type(NodalInterp), intent(in)                   :: UNI
+      logical, intent(in)                             :: unsteady
+      double precision, intent(in)                    :: Cj
+      double precision, intent(in)                    :: time
+      logical, intent(in)                             :: ExtForce
+      double precision, dimension(:), intent(in)      :: Forcek
+      double precision, dimension(:,:), intent(in)    :: DForcek
+      logical, intent(in)                             :: SUPG
+      double precision, dimension(:), intent(in)      :: Adim
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      double precision, dimension(:), intent(in)      :: elDim
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err   
+      
+! CONSTRUCTION DU SYSTEME ELEMENTAIRE ELEMENTAIRE 
+! LE TERME TRANSITOIRE
+      if(unsteady)then 
+         call TRMassF
+     &   (
+     &   RW, ED, dFdt, PhiF, nbPhiF, FID, Cj, Adim(20), nbQuad, weight, 
+     &   jac, buildMat, diff, elMat, elRHS, err
+     &   )
+         
+         if(SUPG)then
+            call TRSUPGMassF
+     &      (
+     &      RW, ED, PhiU, nbPhiU, dFdt, PhiF, BKGradPhiF, nbPhiF, Uk, 
+     &      dFkdt, FID, Cj, Adim(20), nbQuad, weight, jac, elDim, 
+     &      buildMat, diff, elMat, elRHS, err
+     &      )
+         endif         
+      endif
+      
+! LE TERME DE TRANSPORT 
+      call TRTransportF
+     &  (
+     &  RW, ED, PhiU, nbPhiU, Uk, F, PhiF, BKGradPhiF, nbPhiF, GradFk, 
+     &  FID, Adim(21), nbQuad, weight, jac, buildMat, diff, elMat, 
+     &  elRHS, err
+     &  )
+     
+      if(SUPG)then
+         call TRSUPGTransportF
+     &   (
+     &   RW, ED, PhiU, nbPhiU, UNI, F, BKGradPhiF, nbPhiF, FID, Uk, 
+     &   GradFk, Adim(21), nbQuad, weight, jac, elDim, buildMat, diff,  
+     &   elMat, elRHS, err
+     &   )
+      endif
+           
+! LE TERME SOURCE OU DE FORCE EXTERNE
+      if(ExtForce)then 
+         call TRForce
+     &   (
+     &   RW, ED, PhiF, nbPhiF, id, Forcek, DForcek, Adim(22), nbQuad, 
+     &   weight, jac, buildMat, diff, elMat, elRHS, err
+     &   )
+     
+         if(SUPG)then 
+            call TRSUPGForce
+     &      (
+     &      RW, ED, PhiF, BkGradPhiF, nbPhiF, id, PhiU, nbPhiU, Uk, 
+     &      Forcek, DForcek, Adim(22), nbQuad, weight, jac, elDim, 
+     &      buildMat, diff, elMat, elRHS, err
+     &      )
+         endif 
+      endif 
+      
+      err = OK()
+      return 
+      end subroutine Transport 
+!======================================================================!
+! EQUATION DES COURANTS DE FOUCAULT                                    !
+!======================================================================!
+      subroutine  EddyCurrent
+     &   (
+     &   RW, ED, H, dHdt, BkPsiH, BkCurlPsiH, BkGradPsiH, nbPsiH, Hk,  
+     &   dHkdt, CurlHk, GradHk, L, BkGradPhiL, nbPhiL, PhiU, 
+     &   BkGradPhiU, nbPhiU, Uk, GradUk, EMmuk, EMrhok, dEMrhok, 
+     &   regularized, eps, mixed, unsteady, Cj, time, Ohm, ExtForce, 
+     &   Forcek, DForcek, Adim, nbQuad, Weight, jac, buildmat, diff, 
+     &   elMat, elRHS, err
+     &   )
+      implicit none 
+! ARGUMENTS
+      type(EMResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: H
+      double precision, dimension(:), intent(in)      :: dHdt
+      double precision, dimension(:,:,:), intent(in)  :: BkPsiH
+      double precision, dimension(:,:,:), intent(in)  :: BkCurlPsiH
+      double precision, dimension(:,:,:,:), intent(in):: BkGradPsiH
+      double precision, dimension(:,:), intent(in)    :: Hk
+      double precision, dimension(:,:), intent(in)    :: dHkdt 
+      double precision, dimension(:,:), intent(in)    :: CurlHk
+      double precision, dimension(:,:,:), intent(in)  :: GradHk
+      integer, intent(in)                             :: nbPsiH
+      double precision, dimension(:), intent(in)      :: L
+      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiL
+      integer, intent(in)                             :: nbPhiL
+      double precision, dimension(:,:), intent(in)    :: PhiU
+      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiU
+      integer, intent(in)                             :: nbPhiU
+      double precision, dimension(:,:), intent(in)    :: Uk
+      double precision, dimension(:,:,:), intent(in)  :: GradUk
+      double precision, dimension(:), intent(in)      :: EMmuk
+      double precision, dimension(:), intent(in)      :: EMrhok
+      double precision, dimension(:,:)                :: dEMrhok
+      logical, intent(in)                             :: regularized
+      double precision, intent(in)                    :: eps
+      logical, intent(in)                             :: mixed
+      logical, intent(in)                             :: unsteady
+      double precision, intent(in)                    :: Cj
+      double precision, intent(in)                    :: time
+      logical, intent(in)                             :: Ohm 
+      logical, intent(in)                             :: ExtForce
+      double precision, dimension(:,:), intent(in)    :: Forcek
+      double precision, dimension(:,:,:), intent(in)  :: DForcek
+      double precision, dimension(:), intent(in)      :: Adim
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err 
+
+
+! CONSTRUCTION DU SYSTEME ELEMENTAIRE ELEMENTAIRE 
+! LE TERME TRANSITOIRE
+      if(unsteady) then
+         call EMMassH
+     &   (
+     &   RW, ED, H, dHdt, BkPsiH, nbPsiH, Hk, DHkDt, Cj, EMmuk, 
+     &   Adim(23), nbQuad, weight, jac, buildMat, diff, elMat, elRHS, 
+     &   err
+     &   )   
+      endif
+      
+! LE TERME DE "DIFFUSION"
+      call EMCurlCurlH
+     &  (
+     &  RW, ED, H, BkCurlPsiH, nbPsiH, CurlHk, EMrhok, dEMrhok,  
+     &  Adim(24), nbQuad, Weight, jac, buildMat, diff, elMat, elRHS, err
+     &  )
+     
+! STABILISATIONS
+      if(mixed)then
+         call EMMixedH
+     &   (
+     &   RW, ED, H, BkPsiH, nbPsiH, Hk, L, BkGradPhiL, nbPhiL, EMmuk, 
+     &   Adim(27), nbQuad, Weight, jac, buildMat, diff, elMat, elRHS, 
+     &   err
+     &   )
+      endif
+      
+      if(regularized)then
+         call EMRegularizedH
+     &   (
+     &   RW, ED, H, BkPsiH, nbPsiH, eps, nbQuad, Weight, jac, buildMat, 
+     &   diff, elMat, elRHS, err
+     &   )
+      endif
+      
+! FORCE D'OHM (MHD) 
+! NOTE : SEULEMENT MU CONSTANTE EST GEREE 
+      if(Ohm)then 
+         call EMOhm
+     &   (
+     &   RW, ED, PhiU, BkGradPhiU, nbPhiU, Uk, GradUk, BkPsiH, 
+     &   BkGradPsiH, nbPsiH, Hk, GradHk, EMmuk, Adim(25), nbQuad, 
+     &   weight, jac, buildMat, diff, elMat, elRHS, err
+     &   )
+      endif
+      
+! TERME SOURCE OU DE FORCE EXTERNE
+      if(ExtForce)then 
+         call EMForce
+     &   (
+     &   RW, ED, BkPsiH, nbPsiH, Forcek, DForcek, Adim(26), nbQuad, 
+     &   weight, jac, buildMat, diff, elMat, elRHS, err
+     &   )
+      endif
+
+      err = OK()
+      return
+      end subroutine EddyCurrent
+!======================================================================!
+!                                                                      !
+!======================================================================!            
+      end module MultiPhysEqnsMod

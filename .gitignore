@@ -1,0 +1,55 @@
+##
+#  Fichier .gitignore de Roland pour Daryl
+##
+# Fichiers objets, librairies et executables #
+##############################################
+*.o
+*.a
+*.lo
+*.Plo
+*.la
+*.exe
+*.pyc
+*.so
+*.mod
+
+# Fichiers d'execution #
+########################
+*.log 
+*.out
+
+# Fichiers de solution #
+#######################
+*.rst
+*.vtk
+*.vu
+*.stat
+*.dyn
+*.sol
+*.cnct
+*.var
+*.srd
+mass
+vols
+
+# Fichiers compressés #
+#######################
+#*.gz
+*.zip
+*.tar
+*.bz2
+*.bz
+*.rar
+#*.jar
+*.iso
+*.7z
+*.dmg
+
+# Vieux depôts indésirables #
+#############################
+.svn
+.cvs
+
+# Fichiers de modification #
+############################
+*~
