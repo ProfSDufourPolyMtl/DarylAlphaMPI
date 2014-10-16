@@ -2583,6 +2583,11 @@
       double precision, dimension(3)            :: Nx
 
       type(NodalInterp)                         :: UNI2D
+      
+      integer, dimension(:), pointer            :: WEIGHT
+      integer, dimension(:), pointer            :: SHARE_PART
+      integer                                   :: NB_SHARE
+      
 ! CE N'EST PAS SUPER SEXY, MAIS C'EST LA MEILLEURE FluidEE QUE J'AI POUR 
 ! LE MOMENT.
 
@@ -2615,6 +2620,12 @@
          call WriteErrMessage(err, 'DebitAssembly')
          return
       endif
+      
+! TABLE DE COMMUNICATIONS
+      call getMeshCommTbl
+     &   (
+     &   SD%MD, WEIGHT, SHARE_PART, NB_SHARE, err
+     &   )
 
       Q      = 0.0d0
       
@@ -2696,8 +2707,8 @@
 ! IMPOSITION DES DEBITS
          numi  = QNumbr(m)
          pnumi = PERM(numi)
-         RHS(pnumi) = RHS(pnumi) + Q(m)
-         SD%debit   = SD%debit   + Q(m)
+         RHS(pnumi) = RHS(pnumi) + Q(m)/WEIGHT(pnumi)
+         SD%debit   = SD%debit   + Q(m)/WEIGHT(pnumi)
       enddo
 
       deallocate(Quad2D3D)
@@ -2770,6 +2781,10 @@
       double precision                          :: Ix
       double precision, dimension(16)           :: Ic
       double precision, dimension(3)            :: Nx
+      
+      integer, dimension(:), pointer            :: WEIGHT
+      integer, dimension(:), pointer            :: SHARE_PART
+      integer                                   :: NB_SHARE
 
 ! CE N'EST PAS SUPER SEXY, MAIS C'EST LA MEILLEURE FluidEE QUE J'AI POUR 
 ! LE MOMENT.
@@ -2803,6 +2818,13 @@
          call WriteErrMessage(err, 'CurrentAssembly')
          return
       endif
+      
+! TABLE DE COMMUNICATIONS
+      call getMeshCommTbl
+     &   (
+     &   SD%MD, WEIGHT, SHARE_PART, NB_SHARE, err
+     &   )
+     
       Ic      = 0.0d0
 
       do m = 1, INbData
@@ -2886,8 +2908,8 @@
 ! IMPOSITION DES COURRANTS
          numi  = INumbr(m)
          pnumi = PERM(numi)
-         RHS(pnumi) = RHS(pnumi) + Ic(m)
-         SD%current = SD%current + Ic(m)
+         RHS(pnumi) = RHS(pnumi) + Ic(m)/WEIGHT(pnumi)
+         SD%current = SD%current + Ic(m)/WEIGHT(pnumi)
       enddo
 
       deallocate(Quad2D3D)
@@ -4113,7 +4135,9 @@ CONTRAITES DE COURRANTS
       integer                                   :: shift
       double precision                          :: mass
       double precision, dimension(3)            :: vols
-      double precision                          :: Q  
+      double precision                          :: Debit  
+      double precision                          :: current
+      double precision                          :: ACLOSS
       
 ! COMMUNICATION
       call MPI_COMM_RANK(MPI_COMM_WORLD,rank,err)      
@@ -5315,6 +5339,41 @@ CONTRAITES DE COURRANTS
      &           )              
          endif            
       endif    
+      
+! LE MAITRE ECRIT
+! COMMUNICATION
+      call MPI_REDUCE
+     &     (
+     &     MP%SD%mass, mass, 1, MPI_DOUBLE, MPI_SUM, 0, 
+     &     MPI_COMM_WORLD, err
+     &     )
+     
+      call MPI_REDUCE
+     &     (
+     &     MP%SD%vols, vols, 3, MPI_DOUBLE, MPI_SUM, 0, 
+     &     MPI_COMM_WORLD, err
+     &     )
+     
+      if(.not. isDebit(MP%SD%MD)) MP%SD%debit = 0.0d0
+      call MPI_REDUCE
+     &     (
+     &     MP%SD%debit, Debit, 1, MPI_DOUBLE, MPI_SUM, 0, 
+     &     MPI_COMM_WORLD, err
+     &     )
+
+      if(.not. MP%SD%Maxwell) MP%SD%ACLOSS = 0.0d0
+      call MPI_REDUCE
+     &     (
+     &     MP%SD%ACLOSS, acloss, 1, MPI_DOUBLE, MPI_SUM, 0, 
+     &     MPI_COMM_WORLD, err
+     &     )
+     
+      if(.not. isCurrent(MP%SD%MD)) MP%SD%current = 0.0d0
+      call MPI_REDUCE
+     &     (
+     &     MP%SD%current, Current, 1, MPI_DOUBLE, MPI_SUM, 0, 
+     &     MPI_COMM_WORLD, err
+     &     )
 
 ! AUTRES DONNEES NECESSAIRES AU REDEMARRAGE (NON LUES PAR LE POSTPROC)  
 ! RECUPERATION DES PAS DE TEMPS COURANTS  
@@ -5323,15 +5382,15 @@ CONTRAITES DE COURRANTS
 
          write(IOS_SOL, '(E24.17)')  time
          write(IOS_SOL, '(E24.17)')  dt
-         write(IOS_SOL, '(E24.17)')  MP%SD%mass
-         write(IOS_SOL, '(3E24.17)') MP%SD%vols
-         write(IOS_SOL, '(E24.17)')  MP%SD%Debit
-         write(IOS_SOL, '(E24.17)')  MP%SD%current
-         write(IOS_SOL, '(E24.17)')  MP%SD%ACLoss
+         write(IOS_SOL, '(E24.17)')  mass
+         write(IOS_SOL, '(3E24.17)') vols
+         write(IOS_SOL, '(E24.17)')  Debit
+         write(IOS_SOL, '(E24.17)')  Current
+         write(IOS_SOL, '(E24.17)')  ACLOSS
 
          close(IOS_SOL)
          
-         CALL SYSTEM('gzip -9 '//trim(filename_ext))
+         CALL SYSTEM('gzip -9 -f '//trim(filename_ext))
       endif
       
       call delNI(PsiNI,err)

@@ -261,25 +261,20 @@
      
       case('SCHWARZN')
 
-         do i = 1, P%Pdim
-            P%dTmp3(i)  = v(i)
-            P%dTmp1(i) = 0.0d0
-         enddo
+         call DCOPY(P%Pdim, v, 1, P%dTmp1, 1)         
+         call SchwarzVect(TN, P, P%dTmp1)           
+         call MPI_DVECT_WGT_SYNCH
+     &      (
+     &      P%dTmp1, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, 
+     &      P%DSEND_BUF, P%DRECV_BUF, MPI_SUM, err 
+     &      )
+     
+         ddum = 1.0d0!/P%MAXFIL
+!          call DSCAL(P%Pdim, ddum, P%dTmp1, 1)
          
 ! BOUCLE DE SCHWARZ ADDITIVE
-         do j = 1, P%MAXFIL
-            call SchwarzVect(TN, P, P%dTmp3)
-            
-            call MPI_DVECT_WGT_SYNCH
-     &      (
-     &      P%dTmp3, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, 
-     &      P%DSEND_BUF, P%DRECV_BUF, MPI_SUM, err 
-     &      ) 
-
-            do i = 1, P%Pdim
-               P%dTmp1(i) = P%dTmp1(i) + P%dTmp3(i)
-            enddo 
-             
+         do j = 1, P%MAXFIL-1
+! CALCUL DU RESIDU
             call MPI_DCRSGEMV
      &      (
      &      TN, P%PDim, P%Val,  P%Ptr, P%Ind, P%dTmp1, P%dTmp2, 
@@ -289,18 +284,20 @@
             do i = 1, P%Pdim
                P%dTmp3(i) = v(i) - P%dTmp2(i)
             enddo
+                     
+! RAFFINEMENT ITERATIF (POINT FIXE)            
+            call SchwarzVect(TN, P, P%dTmp3)            
+            call MPI_DVECT_WGT_SYNCH
+     &      (
+     &      P%dTmp3, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, 
+     &      P%DSEND_BUF, P%DRECV_BUF, MPI_SUM, err 
+     &      ) 
+
+            ddum = ddum*0.1d0
+            call DAXPY(P%Pdim, ddum, P%dTmp3, 1, P%dTmp1, 1)
          enddo
          
-         do i = 1, P%Pdim
-               v(i) = P%dTmp1(i)
-         enddo
-         
-! COMMUNICATION 
-!          call MPI_DVECT_WGT_SYNCH
-!      &   (
-!      &   V, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
-!      &   P%DRECV_BUF, MPI_SUM, err 
-!      &   )          
+         call DCOPY(P%Pdim, P%dTmp1, 1, v,1)        
 #endif
    
       case default

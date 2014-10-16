@@ -6867,10 +6867,10 @@
       subroutine getMeshDCoord(MD, coord, var, err)
       implicit none 
 ! ARGUMENT(S)
-      type(MeshData), intent(in)                                :: MD
-      double precision, dimension(:,:), pointer, intent(inout)  :: coord
-      character(len=*), intent(in)                              :: var
-      integer, intent(out)                                      :: err
+      type(MeshData), intent(in)                               :: MD
+      double precision, dimension(:,:), intent(inout)          :: coord
+      character(len=*), intent(in)                             :: var
+      integer, intent(out)                                     :: err
 
 ! VARIABLES
       integer                                            :: elNbDNode
@@ -6880,8 +6880,6 @@
 
 ! VERIFICATION
       if(.not. MD%INITIALIZED)then
-         nullify(coord)
-
          err = FAILURE()
          call WriteErrMessage(err,'getMeshCoord')
          return

@@ -765,6 +765,8 @@
       double precision                          :: tf
       integer                                   :: MatDim
       character(len=8)                          :: cdum
+      double precision                          :: ddum
+      integer                                   :: idum
       
 ! IMPRESSION
       integer                                   :: rank
@@ -830,17 +832,28 @@
           call NLSAssembly(NLS, err)         
      
 ! RENUMEROTATION
-          call cpu_time(time=ti)
+          call cpu_time(time=ddum)
+          if(IOS_STATISTICS) call MPI_REDUCE
+     &    (
+     &    ddum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &    )
+     
           call ReduceBandwidth(NLS%AMat, NLS%ALGO, NLS%PERM, err)
-          call cpu_time(time=tf)
-          if(IOS_STATISTICS)then 
-            call runtime('Reordonnement des indices', ti, tf)
-          endif
           if(err /= 0) then 
             err = FAILURE()
             call WriteErrMessage(err,'NLSSolve')
             return
           endif
+          
+          call cpu_time(time=ddum)
+          if(IOS_STATISTICS) call MPI_REDUCE
+     &    (
+     &    ddum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &    )
+          if(IOS_STATISTICS .and. rank==0)then 
+            call runtime('Reordonnement des indices', ti, tf)
+          endif
+          
 
 ! DESALLOCATION
           call delMat(NLS%AMat, err)
@@ -876,12 +889,21 @@
          if(err /= OK()) return
 
       else
-         write(IOS_STDOUT,*)
+         if(rank==0) write(IOS_STDOUT,*)
 
-         call cpu_time(time=ti)
+         call cpu_time(time=ddum)
+         if(IOS_STATISTICS) call MPI_REDUCE
+     &   (
+     &   ddum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, idum
+     &   )
          call NLSNonLinearSolve(NLS, err)
-         call cpu_time(time=tf)
-         if(IOS_STATISTICS) 
+         
+         call cpu_time(time=ddum)
+         if(IOS_STATISTICS) call MPI_REDUCE
+     &   (
+     &   ddum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, idum
+     &   )
+         if(IOS_STATISTICS .and. rank==0) 
      &   call runtime('Resolution  non-lineaire', ti, tf)
 
          if( err == CONVERGENCE .or. err == STATIONARY) then
@@ -995,6 +1017,7 @@
       double precision                          :: resRel
       double precision                          :: ti
       double precision                          :: tf
+      double precision                          :: ddum
 
       integer                                   :: m
       integer                                   :: RESTART
@@ -1044,16 +1067,27 @@
 
       if(NLS%Galerkin)then
 ! ASSEMBLAGE INITIAL
-        call cpu_time(time=ti)
-        call DZEROS(NLS%nbDOF, NLS%dSOL)
-        call NLSAssembly(NLS, err)
-        if(err /= OK())then
-           err = FAILURE()
-           call WriteErrMessage(err, from, 'Assemblage')
-           return
-        endif
-        call cpu_time(time=tf)
-        if(IOS_STATISTICS) call runtime('Assemblage', ti, tf)
+         call DZEROS(NLS%nbDOF, NLS%dSOL)
+         call cpu_time(time=ddum)
+         if(IOS_STATISTICS) call MPI_REDUCE
+     &   (
+     &   ddum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &   )
+        
+         call NLSAssembly(NLS, err)
+         if(err /= OK())then
+            err = FAILURE()
+            call WriteErrMessage(err, from, 'Assemblage')
+            return
+         endif
+        
+         call cpu_time(time=ddum)
+         if(IOS_STATISTICS) call MPI_REDUCE
+     &   (
+     &   ddum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &   )
+        if(IOS_STATISTICS .and. rank==0) 
+     &  call runtime('Assemblage', ti, tf)
       endif
       
 ! COMMUNICATION  
@@ -1170,9 +1204,14 @@
          do while(SOC == GOON .and. iterNb < NLS%maxPicard)
             if(NLS%Galerkin)then
 ! RESOLUTION DU SYSTEME GLOBAL
-               call cpu_time(time=ti)
                call DZEROS(NLS%nbDOF, NLS%dSol)
-
+               
+               call cpu_time(time=ddum)
+               if(IOS_STATISTICS) call MPI_REDUCE
+     &         (
+     &         ddum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &         )
+               
                call MPI_LinSolve
      &         (
      &         NLS%AMat, NLS%dSOL, NLS%RHS, NLS%aTol, NLS%maxTol, 
@@ -1187,8 +1226,12 @@
                   return
                endif
 
-               call cpu_time(time=tf)
-               if(IOS_STATISTICS) 
+               call cpu_time(time=ddum)
+               if(IOS_STATISTICS) call MPI_REDUCE
+     &         (
+     &         ddum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &         )
+               if(IOS_STATISTICS .and. rank==0) 
      &         call runtime('Resolution lineaire', ti, tf)
 
 ! MISE-A-JOUR DE LA SOLUTION
@@ -1218,22 +1261,32 @@
 
             if(NLS%Galerkin)then
 ! ASSEMBLAGE
-               call cpu_time(time=ti)
+               call cpu_time(time=ddum)
+               if(IOS_STATISTICS) call MPI_REDUCE
+     &         (
+     &         ddum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &         )
                call NLSAssembly(NLS, err)
                if(err /= OK())then
                   err = FAILURE()
                   call WriteErrMessage(err, from, 'Assemblage')
                   return
                endif
-               call cpu_time(time=tf)
-               if(IOS_STATISTICS) call runtime('Assemblage', ti, tf)
+               
+               call cpu_time(time=ddum)
+               if(IOS_STATISTICS) call MPI_REDUCE
+     &         (
+     &         ddum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &         )
+               if(IOS_STATISTICS .and. rank==0) 
+     &         call runtime('Assemblage', ti, tf)
                
 ! COMMUNICATION         
-            call MPI_DVECT_SYNCH
-     &      (
-     &      NLS%RHS, NLS%nbUnknown, NLS%SHARE_PART, NLS%NB_SHARE, 
-     &      NLS%DSEND_BUF, NLS%DRECV_BUF, MPI_SUM, err 
-     &      )
+               call MPI_DVECT_SYNCH
+     &         (
+     &         NLS%RHS, NLS%nbUnknown, NLS%SHARE_PART, NLS%NB_SHARE, 
+     &         NLS%DSEND_BUF, NLS%DRECV_BUF, MPI_SUM, err 
+     &         )
 
 ! CALCUL DES ERREURS ABSOLUES ET RELATIVE          
                dSNRMP   = MPI_DNRMP
@@ -1342,8 +1395,13 @@
 
          if(NLS%Galerkin)then
 ! RESOLUTION DU SYSTEME GLOBAL
-            call cpu_time(time=ti)         
             call DZEROS(NLS%nbDOF, NLS%dSol)
+            
+            call cpu_time(time=ddum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &         (
+     &         ddum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &         )
 
             call MPI_LinSolve
      &      (
@@ -1357,9 +1415,14 @@
                call WriteErrMessage(err, from, 'linsolve')
                return
             endif
+            
+            call cpu_time(time=ddum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &         (
+     &         ddum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &         )
 
-            call cpu_time(time=tf)
-            if(IOS_STATISTICS) 
+            if(IOS_STATISTICS .and. rank==0) 
      &      call runtime('Resolution lineaire', ti, tf)
 
 ! MISE-A-JOUR DE LA SOLUTION
@@ -1383,15 +1446,26 @@
 
           if(NLS%Galerkin)then
 ! ASSEMBLAGE DU SYSTEME GLOBALE POUR UK
-            call cpu_time(time=ti)
+            call cpu_time(time=ddum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      ddum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &      )
+     
             call NLSAssembly(NLS, err)
             if(err /= OK())then
                err = FAILURE()
                call WriteErrMessage(err, from, 'Assemblage')
                return
             endif
-            call cpu_time(time=tf)
-            if(IOS_STATISTICS) call runtime('Assemblage', ti, tf)
+            
+            call cpu_time(time=ddum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      ddum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &      )
+            if(IOS_STATISTICS .and. rank==0) 
+     &      call runtime('Assemblage', ti, tf)
             
 ! COMMUNICATION  
             call MPI_DVECT_SYNCH
@@ -1520,6 +1594,7 @@
       double precision                          :: en
       double precision                          :: yn
       double precision                          :: time
+      double precision                          :: ddum
       logical                                   :: restart
       logical                                   :: NewtonFailure 
       integer                                   :: rank
@@ -1551,10 +1626,20 @@
      &   '============================================================='
             endif
 ! RESOLUTION 
-            call cpu_time(time=ti)
+            call cpu_time(time=ddum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      ddum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &      )
+     
             call NLSNonLinearSolve(NLS, err)
-            call cpu_time(time=tf)
-            if(IOS_STATISTICS) 
+            
+            call cpu_time(time=ddum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      ddum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &      )
+            if(IOS_STATISTICS .and. rank==0) 
      &      call runtime('Resolution  non-lineaire', ti, tf)      
      
          else

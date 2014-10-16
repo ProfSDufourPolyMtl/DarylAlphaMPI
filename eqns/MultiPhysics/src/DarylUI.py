@@ -1307,7 +1307,7 @@ class DarylDisplay:
 		
 		RPType1 = self.create_radio_button(RPRECOND, '    ILUO', self.RPType.upper()=='ILUO', self.set_RPType_event)
 		RPType2 = self.create_radio_button(RPRECOND, '    MILUP', self.RPType.upper()=='MILUP', self.set_RPType_event)
-		RPType3 = self.create_radio_button(LPRECOND, '    SCHWARZ', self.RPType.upper()=='SCHWARZ', self.set_RPType_event)
+		RPType3 = self.create_radio_button(RPRECOND, '    SCHWARZ', self.RPType.upper()=='SCHWARZ', self.set_RPType_event)
 		
 		Tolerances    = urwid.Text( [('subtitle',"Tolerances")])
 		atol          = self.create_edit("   atol   : ", self.atol, self.edit_atol_event)

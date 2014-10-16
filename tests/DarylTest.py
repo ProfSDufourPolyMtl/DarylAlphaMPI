@@ -65,12 +65,9 @@ def CompareProblemSolution(problem, res):
 # Programme principal
 def DarylTestMain():
 
-	#os.remove('compare.res')
-	NSProblem     = ['poisplan']
-	NSEquation    = ['problem' ]
-	
-	#NSProblem     = ['poisplan', 'poisplan_debit']
-	#NSEquation    = ['problem' , 'problem']
+	os.remove('compare.res')
+	NSProblem     = ['poisplan', 'poisplan_debit']
+	NSEquation    = ['problem' , 'problem']
 	
 	#HTProblem     = ['heat'   , 'heatUnstdDiff', 'heatConvect', 'boussNatConv']
 	#HTEquation    = ['problem', 'problem'      , 'problem'    , 'problem'     ]
@@ -79,11 +76,14 @@ def DarylTestMain():
 	#TREquation    = ['problem'  ,  'problem'    , 'problem'  , 'problem'   ,'problem'        , 'problem'    , 'problem']
 
 	
-	#MXProblem     = ['ampere' , 'ampere_current']
-	#MXEquation    = ['problem', 'problem'   ]
+	MXProblem     = ['ampere' , 'ampere_current']
+	MXEquation    = ['problem', 'problem'   ]
 	
 	#MixedProblem  = ['laplace', 'pois2fluids', 'pois3fluids', 'pois2fluidsDG', 'pois3fluidsDG']
 	#MixedEquation = ['problem', 'problem'    , 'problem'	 , 'problem'	  , 'problem'      ]
+	MixedProblem  = ['hartmann']
+	MixedEquation = ['problem' ]
+	
 	
 	problem  = []
 	equation = []
@@ -97,11 +97,11 @@ def DarylTestMain():
 	#problem  = problem  + TRProblem
 	#equation = equation + TREquation
 	
-	#problem  = problem  + MXProblem
-	#equation = equation + MXEquation
+	problem  = problem  + MXProblem
+	equation = equation + MXEquation
 	
-	#problem  = problem  + MixedProblem
-	#equation = equation + MixedEquation
+	problem  = problem  + MixedProblem
+	equation = equation + MixedEquation
 	
 	res = open('compare.res','w')
 	
