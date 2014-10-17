@@ -62,7 +62,7 @@
          double precision, dimension(:), pointer:: r            =>NULL() 
          double precision, dimension(:), pointer:: s            =>NULL()
          double precision, dimension(:), pointer:: t            =>NULL()
-         double precision, dimension(:), pointer:: u            =>NULL()
+!          double precision, dimension(:), pointer:: u            =>NULL()
 
 ! COMMUNICATIONS
          integer, dimension(:), pointer            :: WEIGHT    =>NULL()
@@ -197,7 +197,7 @@
          if(err == 0) allocate(P%r(ADim), stat = err)
          if(err == 0) allocate(P%s(ADim), stat = err)
          if(err == 0) allocate(P%t(ADim), stat = err)
-         if(err == 0) allocate(P%u(ADim), stat = err)
+!          if(err == 0) allocate(P%u(ADim), stat = err)
          if(err /= 0) then
             err = MEMORY_ERR()
             call WriteErrMessage(err, 'newPrecond')
@@ -275,7 +275,8 @@
      &   P%r, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
      &   P%DRECV_BUF, MPI_SUM, err 
      &   )
-         ddum = (1.0d0-1.0d0/(P%MAXFIL))
+         ddum = 1.0d0
+         if(P%MAXFIL > 1) ddum = (1.0d0-1.0d0/P%MAXFIL)
          
 ! BOUCLE DE SCHWARZ ADDITIVE
          do j = 1, P%MAXFIL
@@ -384,8 +385,8 @@
       if(associated(P%t)) deallocate(P%t)
       nullify(P%t)
       
-      if(associated(P%u)) deallocate(P%u)
-      nullify(P%u)
+!       if(associated(P%u)) deallocate(P%u)
+!       nullify(P%u)
 
       if(err == OK())then
          P%INITIALIZED = .false.
