@@ -275,8 +275,7 @@
      &   P%r, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
      &   P%DRECV_BUF, MPI_SUM, err 
      &   )
-!          ddum = (1.0d0-1.0d0/P%MAXFIL)
-         ddum = 1.0d0
+         ddum = (1.0d0-1.0d0/(P%MAXFIL))
          
 ! BOUCLE DE SCHWARZ ADDITIVE
          do j = 1, P%MAXFIL
