@@ -31,6 +31,7 @@
          integer, dimension(:), pointer         :: DiagPtr     =>NULL()
          integer, dimension(:), pointer         :: Ind         =>NULL()
          double precision, dimension(:), pointer:: Val         =>NULL()
+         double precision, dimension(:), pointer:: AVal        =>NULL()
          
 ! POUR ILUT
          integer                                :: MAXFIL      = 0
@@ -58,8 +59,6 @@
 
 ! VECTEUR TEMPORAIRE POUR L'APPLICATION DU PRECONDITIONNEUR
          double precision, dimension(:), pointer:: dTmp1        =>NULL() 
-         double precision, dimension(:), pointer:: dTmp2        =>NULL() 
-         double precision, dimension(:), pointer:: dTmp3        =>NULL()
 
 ! COMMUNICATIONS
          integer, dimension(:), pointer            :: WEIGHT    =>NULL()
@@ -177,9 +176,6 @@
 #ifdef PARDISO_DEF_        
       case('SCHWARZ')
         call newSchwarz(P, ADim, AVal, APtr, AInd, err)
-        
-      case('SCHWARZN')
-        call newSchwarz(P, ADim, AVal, APtr, AInd, err)
 #endif
 
       case default
@@ -191,8 +187,6 @@
 ! ALLOCATION DU VECTEUR TEMPORAIRE
       if(err == OK())then
          allocate(P%dTmp1(ADim), stat = err)
-         if(err == 0) allocate(P%dTmp2(ADim), stat = err)
-         if(err == 0) allocate(P%dTmp3(ADim), stat = err)
          if(err /= 0) then
             err = MEMORY_ERR()
             call WriteErrMessage(err, 'newPrecond')
@@ -257,47 +251,7 @@
      &   (
      &   V, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
      &   P%DRECV_BUF, MPI_SUM, err 
-     &   ) 
-     
-      case('SCHWARZN')
-
-         call DCOPY(P%Pdim, v, 1, P%dTmp1, 1)         
-         call SchwarzVect(TN, P, P%dTmp1)           
-         call MPI_DVECT_WGT_SYNCH
-     &      (
-     &      P%dTmp1, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, 
-     &      P%DSEND_BUF, P%DRECV_BUF, MPI_SUM, err 
-     &      )
-     
-         ddum = 1.0d0!/P%MAXFIL
-!          call DSCAL(P%Pdim, ddum, P%dTmp1, 1)
-         
-! BOUCLE DE SCHWARZ ADDITIVE
-         do j = 1, P%MAXFIL-1
-! CALCUL DU RESIDU
-            call MPI_DCRSGEMV
-     &      (
-     &      TN, P%PDim, P%Val,  P%Ptr, P%Ind, P%dTmp1, P%dTmp2, 
-     &      P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
-     &      )
-     
-            do i = 1, P%Pdim
-               P%dTmp3(i) = v(i) - P%dTmp2(i)
-            enddo
-                     
-! RAFFINEMENT ITERATIF (POINT FIXE)            
-            call SchwarzVect(TN, P, P%dTmp3)            
-            call MPI_DVECT_WGT_SYNCH
-     &      (
-     &      P%dTmp3, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, 
-     &      P%DSEND_BUF, P%DRECV_BUF, MPI_SUM, err 
-     &      ) 
-
-            ddum = ddum*0.1d0
-            call DAXPY(P%Pdim, ddum, P%dTmp3, 1, P%dTmp1, 1)
-         enddo
-         
-         call DCOPY(P%Pdim, P%dTmp1, 1, v,1)        
+     &   )        
 #endif
    
       case default
@@ -346,9 +300,6 @@
 #ifdef PARDISO_DEF_         
       case('SCHWARZ')
          call delSchwarz(P, err)
-         
-      case('SCHWARZN')
-         call delSchwarz(P, err)
 #endif
 
       case default
@@ -370,12 +321,6 @@
       
       if(associated(P%dTmp1)) deallocate(P%dTmp1)
       nullify(P%dTmp1)
-      
-      if(associated(P%dTmp2)) deallocate(P%dTmp2)
-      nullify(P%dTmp2)
-      
-      if(associated(P%dTmp3)) deallocate(P%dTmp3)
-      nullify(P%dTmp3)
 
       if(err == OK())then
          P%INITIALIZED = .false.
@@ -940,6 +885,7 @@
       integer                                   :: BUF_LEN
       
 ! INITIALISATION
+      P%AVal => AVal
       P%Ptr  => APtr
       P%Ind  => AInd
       P%Pdim =  ADim      
@@ -1141,6 +1087,7 @@
 ! LIBERATION DE LA MEMOIRE ET DESASSOCIATION DES POINTEUR
       if(associated(P%Val)) deallocate(P%Val)
       nullify(P%Val)
+      nullify(P%AVal)
       nullify(P%Ptr)
       nullify(P%Ind)
 
@@ -1177,6 +1124,7 @@
       P%iparm(8)  = 0
       P%iparm(10) = 8
       P%iparm(11) = 1
+      P%iparm(13) = 1
       P%msglvl    = 0 
       P%nrhs      = 1
       P%maxfct    = 1 
@@ -1234,10 +1182,10 @@
          return
       endif 
       
-      do i = 1, P%Pdim
-         v(i) = P%dTmp1(i)
-      enddo
-!       call DCOPY(P%Pdim,P%dTmp1,1,v,1)
+!       do i = 1, P%Pdim
+!          v(i) = P%dTmp1(i)
+!       enddo
+      call DCOPY(P%Pdim,P%dTmp1,1,v,1)
       
       err = OK()
       return 
@@ -1272,11 +1220,11 @@
          return
       endif 
       
-      do i = 1, P%Pdim
-         v(i) = P%dTmp1(i)
-      enddo
-      
-!       call DCOPY(P%Pdim,P%dTmp1,1,v,1)
+!       do i = 1, P%Pdim
+!          v(i) = P%dTmp1(i)
+!       enddo
+!       
+      call DCOPY(P%Pdim,P%dTmp1,1,v,1)
       
       err = OK()
       return 
@@ -1319,7 +1267,165 @@
       return
       end subroutine delPDSSchwarz
 #endif      
-
+! !======================================================================!
+! !                                                                      !
+! !======================================================================!
+!       subroutine CG_NR
+!      &  ( 
+!      &  ADim, AVal, ARow, ACol, x, b, NBITER, WEIGHT, SHARE_PART, 
+!      &  NB_SHARE, DSEND_BUF, DRECV_BUF, err
+!      &  )
+!       implicit none 
+! ! ARGUMENTS
+!       integer, intent(in)                                :: ADim
+!       double precision, dimension(:), pointer, intent(in):: AVal
+!       integer, dimension(:), pointer, intent(in)         :: ARow
+!       integer, dimension(:), pointer, intent(in)         :: ACol
+!       double precision, dimension(:), intent(inout)      :: x
+!       double precision, dimension(:), intent(in)         :: b
+!       integer, intent(in)                                :: NBITER
+!       integer, dimension(:), intent(inout)               :: WEIGHT    
+!       integer, dimension(:), intent(inout)               :: SHARE_PART
+!       integer, intent(in)                                :: NB_SHARE
+!       double precision,dimension(:), intent(inout)       :: DSEND_BUF     
+!       double precision,dimension(:), intent(inout)       :: DRECV_BUF 
+!       integer, intent(out)                               :: err
+! 
+! ! VARIABLE(S)
+!       double precision, dimension(:,:), pointer :: rspqdx      =>NULL()
+!       double precision                          :: rho0        = 0.0d0
+!       double precision                          :: rho1        = 0.0d0
+!       double precision                          :: qtq         = 0.0d0
+!       double precision                          :: alpha       = 0.0d0
+!       double precision                          :: beta        = 0.0d0
+!       double precision                          :: nrm2r       = 0.0d0
+!       double precision                          :: nrminfx     = 0.0d0
+!       double precision                          :: STOPTOL     = 0.0d0
+!       double precision                          :: RTOL        = 0.0d0
+!      
+!       integer                                   :: k           = 0
+! 
+! ! rpw
+! ! r  s  p  q  dx
+! ! 1  2  3  4  5
+! 
+! ! FONCTION(S)
+!       double precision, external                :: DDOT
+!       double precision, external                :: DNRM2
+! 
+! ! ALLOCATION(S)
+!       allocate(rspqdx(ADim,5), stat = err)
+!       if(err /= 0) then 
+!          err = MEMORY_ERR()
+!          call WriteErrMessage(err,'CG_NR')
+!          return
+!       endif
+! 
+! ! INITIALISATION
+!       nrminfx = MPI_DNRMINF(ADim,x)
+!       if(nrminfx == 0.0d0) then
+! ! r = b
+!          call DCOPY(ADim, b, 1, rspqdx(:,1), 1)
+! 
+!       else
+! ! r = -A*x
+!          call MPI_DCRSGEMV
+!      &   (
+!      &    'N', ADim, AVal, ARow, ACol, x, rspqdx(:,1),
+!      &   SHARE_PART, NB_SHARE, DSEND_BUF, DRECV_BUF
+!      &   )
+!          call DSCAL(ADim, -1.0d0, rspqdx(:,1), 1)
+! 
+! ! r  = b-A*x 
+!          call DAXPY(ADim, 1.0d0, b(1:ADim), 1, rspqdx(:,1), 1)
+!       endif
+! 
+! ! s = A'*r;
+!       call MPI_DCRSGEMV
+!      &   (
+!      &    'N', ADim, AVal, ARow, ACol, rspqdx(:,1), rspqdx(:,2),
+!      &   SHARE_PART, NB_SHARE, DSEND_BUF, DRECV_BUF
+!      &   )
+!      
+! ! rho0 = s'*s;
+!       rho0  = MPI_DDOT
+!      &        (
+!      &        ADim, rspqdx(:,2), rspqdx(:,2), WEIGHT, SHARE_PART
+!      &        )
+!       rho1  = rho0;
+!       
+! ! p = s;
+!       call DCOPY(ADim, rspqdx(:,2), 1, rspqdx(:,3), 1)
+!       
+! ! q  = 0.0d0
+!       call DZEROS(ADim, rspqdx(:,4))
+! 
+! ! dx = 0.0d0
+!       call DZEROS(ADim, rspqdx(:,5))
+!       
+! ! TOTERANCE DYNAMIQUE
+!       STOPTOL = 1.0d-6
+!       nrm2r = SQRT(rho1) + STOPTOL
+!       k = 0
+!       
+! ! BOUCLE PRINCIPALE
+!       do while(k < NBITER .and. nrm2r > STOPTOL)
+!          k = k + 1
+! 
+! ! q = A*p;
+!          call MPI_DCRSGEMV
+!      &   (
+!      &   'N', ADim, AVal, ARow, ACol, rspqdx(:,3), rspqdx(:,4),
+!      &   SHARE_PART, NB_SHARE, DSEND_BUF, DRECV_BUF
+!      &   )
+!          
+! ! alpha = rho1/qtq   
+!          qtq   = MPI_DDOT
+!      &           (
+!      &           ADim, rspqdx(:,4), rspqdx(:,4), WEIGHT, 
+!      &           SHARE_PART
+!      &           )
+!          alpha = rho1/qtq
+!          
+! ! dx = dx + alpha*p;
+!          call DAXPY(ADim, alpha, rspqdx(:,3), 1, rspqdx(:,5), 1)
+! 
+! ! r = r - alpha*q;
+!          call DAXPY(ADim, -alpha, rspqdx(:,4), 1, rspqdx(:,1), 1)
+! 
+! ! s = A'*r;
+!          call MPI_DCRSGEMV
+!      &   (
+!      &   'T', ADim, AVal, ARow, ACol, rspqdx(:,1), rspqdx(:,2),
+!      &   SHARE_PART, NB_SHARE, DSEND_BUF, DRECV_BUF
+!      &   )
+!          
+!          rho0 = rho1
+! ! rho1 = s'*s;
+!          rho1  = MPI_DDOT
+!      &           (
+!      &           ADim, rspqdx(:,2), rspqdx(:,2), WEIGHT, SHARE_PART
+!      &           )
+! 
+!          beta = rho1/rho0
+! ! p = s + beta*p;
+!          call DSCAL(ADim, beta, rspqdx(:,3), 1)
+!          call DAXPY(ADim, 1.0d0, rspqdx(:,2), 1, rspqdx(:,3), 1)
+! 
+!          nrm2r = DSQRT(rho1)
+!       enddo
+!       
+! ! x = x + dx 
+!       call DAXPY(ADim, 1.0d0, rspqdx(:,5), 1, x(1:ADim), 1)
+!       
+! ! DESALLOCATION
+!       deallocate(rspqdx)
+!       nullify(rspqdx)
+! 
+!       err = OK()
+! 
+!       return 
+!       end subroutine CG_NR    
 !======================================================================!
 !                                                                      !
 !======================================================================!

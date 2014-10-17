@@ -1560,6 +1560,7 @@
       double precision                          :: ti, tf
       character(len=2)                          :: var
       integer                                   :: rank
+      double precision                          :: tdum 
 
 ! GESTION DES ERREURS
       character(len=CST_BUFFLEN)                :: message      = ''
@@ -1578,7 +1579,11 @@
          return
       endif
       
-      call cpu_time(time=ti)
+      call cpu_time(time=tdum)
+      if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &      )
 ! VERIFICATIONS
       if(mode < 0 .or. mode >1)then
          err = DOMAIN_ERR()
@@ -1648,8 +1653,12 @@
          enddo
       endif
 
-      call cpu_time(time=tf)
-      if(IOS_STATISTICS) 
+      call cpu_time(time=tdum)
+      if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &      )
+      if(IOS_STATISTICS .and. rank==0) 
      &  call runtime('Mise a jour de la surface libre', ti,tf)
 
       if(isMeshVarDisc(SD%MD,Var,err))then
@@ -1682,6 +1691,8 @@
       double precision                          :: iso
       double precision                          :: ti, tf
       character(len=2)                          :: var
+      integer                                   :: rank
+      double precision                          :: tdum
 
 ! GESTION DES ERREURS
       character(len=CST_BUFFLEN)                :: message      = ''
@@ -1699,8 +1710,13 @@
          call WriteErrMessage(err,from)
          return
       endif
+      call MPI_COMM_RANK(MPI_COMM_WORLD,rank,err)
       
-      call cpu_time(time=ti)
+      call cpu_time(time=tdum)
+      if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &      )
 ! ON RECCUPERE LA TABLE NUMER DE LA PSEUDO-CONCENTRATION
       call getMeshVarNumbr(SD%MD, var, FNumbr, err)
       FnbDOF   = getMeshVarNbDOF(SD%MD, var, err)
@@ -1738,8 +1754,12 @@
          TR%SOLSTAR(j) = PseudoConcentration(0,z,TR%eps)
       enddo
           
-      call cpu_time(time=tf)
-      if(IOS_STATISTICS) 
+      call cpu_time(time=tdum)
+      if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &      )
+      if(IOS_STATISTICS  .and. rank==0) 
      &  call runtime('Initialisation de la surface libre', ti,tf)
 
 
@@ -1826,8 +1846,10 @@
       integer, dimension(:), pointer            :: NB_ISO      => NULL()
       integer                                   :: GLB_NB_ISO  = 0
       integer                                   :: rank
-      integer                                   :: nbProc      
-
+      integer                                   :: nbProc 
+      integer                                   :: idum 
+      double precision                          :: tdum
+      
 ! GESTION DES ERREURS
       character(len=CST_BUFFLEN)                :: message      = ''
       character(len=CST_BUFFLEN)                :: from         = '' 
@@ -1848,7 +1870,11 @@
          return
       endif
       
-      call cpu_time(time=ti)
+      call cpu_time(time=tdum)
+      if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &      )
 ! RECCUPERATION DE DONNEES SUR L'ELEMENT DE REFERENCE
       elNbEdge = getElNbEdge(SD%ED, err)
       call getElEdgeGraph(SD%ED, elGraph, err)
@@ -2164,8 +2190,12 @@
       TR%nbIsoCoord  = GLB_NB_ISO
       TR%maxIsoCoord = TR%nbIsoCoord
       
-      call cpu_time(time=tf)
-      if(IOS_STATISTICS) 
+      call cpu_time(time=tdum)
+      if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &      )
+      if(IOS_STATISTICS .and. rank==0) 
      &  call runtime('Localisation de la surface libre', ti,tf)
      
 ! DESALLOCATION
@@ -5624,9 +5654,12 @@ CONTRAITES DE COURRANTS
 
       character(len=16)                               :: filename
       integer                                         :: c
-   
+      integer                                         :: rank
+      double precision                                :: tdum 
+      
 ! INITIALISATION
       from = 'SolutionInitialize'
+      call MPI_COMM_RANK(MPI_COMM_WORLD,rank,err)
        
 ! CHARGEMENT DE LA SOLUITON INITIALE  
       call SetInitialSolution(MP%SD%MD, SOL(1)%DP, err)
@@ -5672,7 +5705,11 @@ CONTRAITES DE COURRANTS
       if(MP%SD%nbFluid > 1)then
 ! ON FORCE LA MISE-A-JOUR INITIALE
          do i = 1,MP%SD%nbFluid -1
-            call cpu_time(time=ti)
+            call cpu_time(time=tdum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &      )
             
             call FreeSurfLocalize(MP%TR,MP%SD,i,SOL(1)%DP,err)
             if(.not. RESTART) then 
@@ -5681,12 +5718,20 @@ CONTRAITES DE COURRANTS
                call FreeSurfUpdate(MP%TR,MP%SD,i,SOL(1)%DP,1,err,.true.)
             endif
 
-            call cpu_time(time=tf)
-!             if(IOS_STATISTICS)then
-!      &         call runtime('Initialisation de F', ti, tf) 
-!             endif 
+            call cpu_time(time=tdum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &      )
+            if(IOS_STATISTICS  .and. rank==0)then
+               call runtime('Initialisation de F', ti, tf) 
+            endif 
             
-            call cpu_time(time=ti)
+            call cpu_time(time=tdum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &      )
             
             call CapForceLinFitting(MP%FD,MP%TR,MP%SD,i,SOL(1)%DP,err)
             if(err /= OK()) then 
@@ -5695,10 +5740,14 @@ CONTRAITES DE COURRANTS
                return
             endif
 
-            call cpu_time(time=tf)
-!             if(IOS_STATISTICS)then
-!      &         call runtime('Reconstruction des derivees', ti, tf)     
-!             endif
+            call cpu_time(time=tdum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &      )
+            if(IOS_STATISTICS .and. rank==0)then
+               call runtime('Reconstruction des derivees', ti, tf)     
+            endif
          enddo
       endif
           
@@ -5750,6 +5799,8 @@ CONTRAITES DE COURRANTS
       double precision                                :: ti, tf
       character(len=CST_BUFFLEN)                      :: from
       character(len=CST_BUFFLEN)                      :: message = ''
+      integer                                         :: rank
+      double precision                                :: tdum
       
 ! INITIALISATION
       from = 'SolutionUpdate'
@@ -5757,8 +5808,15 @@ CONTRAITES DE COURRANTS
 ! ON EFFECTUE LES MISE A JOURS NECESSAIRE
 ! RECONSTRUCTION DES DERIVEES DE LA PSEUDO-CONCENTRATION SI NECESSAIRE
       if(MP%SD%nbFluid > 1)then
+         call MPI_COMM_RANK(MPI_COMM_WORLD,rank,err)
+         
          do i = 1 , MP%SD%nbFluid - 1
-            call cpu_time(time=ti)
+            call cpu_time(time=tdum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &      )
+     
             call CapForceLinFitting(MP%FD,MP%TR,MP%SD,i,SOL,err)
             if(err /= OK()) then 
                err = FAILURE()
@@ -5766,8 +5824,12 @@ CONTRAITES DE COURRANTS
                return
             endif
 
-            call cpu_time(time=tf)
-            if(IOS_STATISTICS) 
+            call cpu_time(time=tdum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &      )
+            if(IOS_STATISTICS .and. rank==0) 
      &      call runtime('Reconstruction des derivees', ti, tf)
          enddo
       endif   
@@ -5817,6 +5879,8 @@ CONTRAITES DE COURRANTS
 ! VARIABLES
       integer                                   :: i
       double precision                          :: ti, tf
+      double precision                          :: tdum
+      integer                                   :: rank
       
       character(len=CST_BUFFLEN)                :: from
       character(len=CST_BUFFLEN)                :: message = ''     
@@ -5826,16 +5890,27 @@ CONTRAITES DE COURRANTS
       
 ! MISE A JOURS DE LA PSEUDO-CONCENTRATION
       if(MP%SD%nbFluid > 1)then
+         call MPI_COMM_RANK(MPI_COMM_WORLD,rank,err)
+         
          do i = 1, MP%SD%nbFluid - 1
-            call cpu_time(time=ti)
+         
+            call cpu_time(time=tdum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &      )
+     
 ! ON FORCE LA MISE-A-JOUR INITIALE     
             call FreeSurfLocalize(MP%TR,MP%SD,i,SOL(1)%DP,err)
             call FreeSurfUpdate(MP%TR,MP%SD,i,SOL(1)%DP,1,err)
 
-            call cpu_time(time=tf)
-            if(IOS_STATISTICS) 
+            call cpu_time(time=tdum)
+            if(IOS_STATISTICS) call MPI_REDUCE
+     &      (
+     &      tdum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &      )
+            if(IOS_STATISTICS .and. rank==0) 
      &         call runtime('Initialisation de F', ti, tf) 
-            call cpu_time(time=ti)
          enddo
       endif      
 
