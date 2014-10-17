@@ -1301,6 +1301,7 @@ class DarylDisplay:
 		LPType1 = self.create_radio_button(LPRECOND, '    ILUO', self.LPType.upper()=='ILUO', self.set_LPType_event)
 		LPType2 = self.create_radio_button(LPRECOND, '    MILUP', self.LPType.upper()=='MILUP', self.set_LPType_event)
 		LPType3 = self.create_radio_button(LPRECOND, '    SCHWARZ', self.LPType.upper()=='SCHWARZ', self.set_LPType_event)
+		LPType4 = self.create_radio_button(LPRECOND, '    SCHWARZN', self.LPType.upper()=='SCHWARZN', self.set_LPType_event)
 		
 		RPrecond=urwid.CheckBox("Preconditionneur a droite", self.RPrecond.upper()=='.TRUE.', False, on_state_change=self.set_RPrecond_event)
 		RPrecond=urwid.AttrWrap(RPrecond, 'checkbox', 'checkbox')
@@ -1308,6 +1309,10 @@ class DarylDisplay:
 		RPType1 = self.create_radio_button(RPRECOND, '    ILUO', self.RPType.upper()=='ILUO', self.set_RPType_event)
 		RPType2 = self.create_radio_button(RPRECOND, '    MILUP', self.RPType.upper()=='MILUP', self.set_RPType_event)
 		RPType3 = self.create_radio_button(RPRECOND, '    SCHWARZ', self.RPType.upper()=='SCHWARZ', self.set_RPType_event)
+		RPType4 = self.create_radio_button(RPRECOND, '    SCHWARZN', self.RPType.upper()=='SCHWARZN', self.set_RPType_event)
+		
+		param         = urwid.Text( [('subtitle',"Parametres")])
+		maxfil        = self.create_edit("   N      : ", self.Maxfil, self.edit_maxfil_event)
 		
 		Tolerances    = urwid.Text( [('subtitle',"Tolerances")])
 		atol          = self.create_edit("   atol   : ", self.atol, self.edit_atol_event)
@@ -1326,7 +1331,8 @@ class DarylDisplay:
 		pile2 = urwid.Pile([krylov, CG, MINRES, SYMMLQ, CGS, BICG, BICGSTAB, BICGSTAB2, QMR, TFQMR, GMRES, GCR], focus_item=1)
 		pile3 = urwid.Pile([projeted, PCG, PMINRES, PSYMMLQ, PCGS, PBICG, PBICGSTAB, PBICGSTAB2, PQMR, PTFQMR, PGMRES, PGCR], focus_item=1) 
 		
-		pile4 = urwid.Pile([parameter, Reordering, BlankTitle, LPrecond,LPType1,LPType2,LPType3,BlankTitle,RPrecond,RPType1,RPType2,RPType3,BlankTitle, Tolerances,atol,maxTol], focus_item=1)
+		pile4 = urwid.Pile([parameter, Reordering, BlankTitle, LPrecond,LPType1,LPType2,LPType3,LPType4,BlankTitle,
+		      RPrecond,RPType1,RPType2,RPType3,RPType4,BlankTitle, param, maxfil, BlankTitle, Tolerances,atol,maxTol], focus_item=1)
 		
 		solver = urwid.Columns([pile1, pile2, pile4],0, focus_column=1)
 		
@@ -1393,7 +1399,9 @@ class DarylDisplay:
 		if state:
 			self.RPType = rb.get_label().strip()
 
-        
+        def edit_maxfil_event(self, w, text):
+		self.Maxfil = text
+		
 	def edit_atol_event(self, w, text):
 		self.atol = text
 		
