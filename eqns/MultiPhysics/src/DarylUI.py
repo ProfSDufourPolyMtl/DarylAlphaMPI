@@ -1669,7 +1669,7 @@ class DarylDisplay:
 		self.RPrecond           = '.FALSE.'
 		self.RPType             = 'ILUO'
 		self.Reordering         = '.FALSE.'
-		self.Maxfil             = '5'
+		self.Maxfil             = '3'
 		self.maxTol             = '1.0d-1'
 		self.atol               = '1.0d-7'
 		
