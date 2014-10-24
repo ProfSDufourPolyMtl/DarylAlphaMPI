@@ -341,18 +341,15 @@
             call DAXPY(P%Pdim, -omega, P%t, 1, P%r, 1)
             call DAXPY(P%Pdim, 1.0d0, P%r, 1, v, 1)
          enddo
-         call DSCAL(P%Pdim, omega, v, 1)
+         call DSCAL(P%Pdim, omega, v, 1)        
                   
 ! CALCUL DE v - P(AtA)v                
          call MPI_DCRSGEMV
      &   (
      &   TN, P%PDim, P%AVal,  P%Ptr, P%Ind, v, P%s, P%SHARE_PART, 
      &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
-     &   )
-     
-         do i = 1, P%Pdim
-            P%u(i) = (P%u(i) - P%s(i))
-         enddo 
+     &   )     
+         call DAXPY(P%Pdim, -1.0d0, P%s(i), 1, P%u, 1)
 
 ! CORRECTION EN UTILISANT L'INVERSE APPROXIMATIVE DE A (SCHWARZ)
          call SchwarzVect(TN, P, P%u) 
@@ -362,7 +359,6 @@
      &   P%u, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
      &   P%DRECV_BUF, MPI_SUM, err 
      &   )      
-     
          call DAXPY(P%Pdim, 1.0d0, P%u, 1, v, 1)
 #endif
    
