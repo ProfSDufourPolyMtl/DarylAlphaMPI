@@ -184,8 +184,8 @@
       case('SCHWARZN')
         call newSchwarz(P, ADim, AVal, APtr, AInd, err)
         
-!       case('SCHWARZI')
-!         call newSchwarz(P, ADim, AVal, APtr, AInd, err)
+      case('SCHWARZP')
+        call newSchwarz(P, ADim, AVal, APtr, AInd, err)
 #endif
 
       case default
@@ -228,7 +228,9 @@
       double precision                          :: ddum
       double precision                          :: nrmA
       double precision                          :: nrmAt
-      double precision                          :: omega      
+      double precision                          :: omega 
+      character(len=1)                          :: T
+      character(len=1)                          :: N
       integer                                   :: err
       double precision :: nrm
 
@@ -260,8 +262,8 @@
      &   P%DRECV_BUF, MPI_SUM, err 
      &   ) 
 
-#ifdef PARDISO_DEF_         
-      case('SCHWARZ')
+#ifdef PARDISO_DEF_     
+      case('SCHWARZ')      
          call SchwarzVect(TN, P, v)
          
 ! COMMUNICATION 
@@ -270,46 +272,42 @@
      &   V, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
      &   P%DRECV_BUF, MPI_SUM, err 
      &   ) 
-          
-!       case('SCHWARZI')
-!          call DCOPY(P%Pdim, v, 1, P%r, 1)
-!          ddum = 1.0d0
-!          if(P%MAXFIL > 1) ddum = (1.0d0-1.0d0/P%MAXFIL)
-!          
-!          call SchwarzVect(TN, P, P%r) 
-! ! COMMUNICATION 
-!          call MPI_DVECT_WGT_SYNCH
-!      &   (
-!      &   P%r, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
-!      &   P%DRECV_BUF, MPI_SUM, err 
-!      &   )
-! 
-! ! BOUCLE DE SCHWARZ ADDITIVE
-!          do j = 1, P%MAXFIL
-! ! CALCUL DU RESIDU
-!             call MPI_DCRSGEMV
-!      &      (
-!      &      TN, P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%s, 
-!      &      P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
-!      &      )
-!      
-!             do i = 1, P%Pdim
-!                P%t(i) = v(i) - P%s(i)
-!             enddo
-!                      
-! ! POINT FIXE STYLE SSOR            
-!             call SchwarzVect(TN, P, P%t)            
-!             call MPI_DVECT_WGT_SYNCH
-!      &      (
-!      &      P%t, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, 
-!      &      P%DSEND_BUF, P%DRECV_BUF, MPI_SUM, err 
-!      &      ) 
-! 
-!             call DAXPY(P%Pdim, ddum, P%t, 1, P%r, 1)
-!          enddo        
-!          call DCOPY(P%Pdim, P%r, 1, v,1)      
-                  
-      case('SCHWARZN') 
+
+      case('SCHWARZN')
+         call DCOPY(P%Pdim, v, 1, P%r, 1)
+         call DZEROS(P%Pdim, P%s)
+         
+         do j = 1, P%MAXFIL
+            call SchwarzVect(TN, P, P%r)
+! COMMUNICATION 
+            call MPI_DVECT_WGT_SYNCH
+     &      (
+     &      P%r, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE,  
+     &      P%DSEND_BUF, P%DRECV_BUF, MPI_SUM, err 
+     &      )             
+            
+            call DAXPY(P%Pdim, 1.0d0, P%r, 1, P%s, 1)
+            
+            call MPI_DCRSGEMV
+     &      (
+     &      TN, P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%t, 
+     &      P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &      )   
+     
+! CALCUL DU RESIDU
+            call DCOPY(P%Pdim, v, 1, P%r, 1)
+            call DAXPY(P%Pdim, -1.0d0, P%t, 1, P%r, 1)
+         enddo
+         call DCOPY(P%Pdim, P%s, 1, v,1)
+                     
+      case('SCHWARZP') 
+         T = 'T'
+         N = 'N'
+         if(trim(TN)=='T')then 
+            T = 'N'
+            N = 'T'
+         endif
+      
          call DCOPY(P%Pdim, v, 1, P%u,1)
          
 ! APPROXIMATION POLYNOMIAL DE L'INVERSE DE AtA
@@ -321,7 +319,7 @@
                   
          call MPI_DCRSGEMV
      &   (
-     &   'T', P%PDim, P%AVal,  P%Ptr, P%Ind, v, P%r, P%SHARE_PART, 
+     &   T, P%PDim, P%AVal,  P%Ptr, P%Ind, v, P%r, P%SHARE_PART, 
      &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
      &   )
          call DCOPY(P%Pdim, P%r, 1, v,1)
@@ -330,13 +328,13 @@
          do j = 1, P%MAXFIL
             call MPI_DCRSGEMV
      &      (
-     &      'N', P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%s, P%SHARE_PART, 
+     &      N, P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%s, P%SHARE_PART, 
      &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
      &      )
      
             call MPI_DCRSGEMV
      &      (
-     &      'T', P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%t, P%SHARE_PART, 
+     &      T, P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%t, P%SHARE_PART, 
      &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
      &      )
      
@@ -418,8 +416,8 @@
       case('SCHWARZN')
          call delSchwarz(P, err)
          
-!       case('SCHWARZI')
-!          call delSchwarz(P, err)
+      case('SCHWARZP')
+         call delSchwarz(P, err)
 #endif
 
       case default
