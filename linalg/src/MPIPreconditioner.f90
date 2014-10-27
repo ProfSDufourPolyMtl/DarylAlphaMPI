@@ -278,8 +278,27 @@
          ddum = 1.0d0
          if(P%MAXFIL > 1) ddum = (1.0d0-1.0d0/P%MAXFIL)
          
+! ! CG_NR  
+!          call MPI_DCRSGEMV
+!      &   (
+!      &   TN, P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%s, 
+!      &   P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+!      &   )
+!      
+!          do i = 1, P%Pdim
+!             P%t(i) = v(i) - P%s(i)
+!          enddo
+!          
+!          call CG_NR
+!      &   ( 
+!      &   P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%t, P%MAXFIL, P%WEIGHT,  
+!      &   P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF, err
+!      &   )
+!      
+!          call DAXPY(P%Pdim, 1.0d0, P%s, 1, P%r, 1)
+         
 ! BOUCLE DE SCHWARZ ADDITIVE
-         do j = 1, P%MAXFIL
+         do j = 1, P%MAXFIL*0
 ! CALCUL DU RESIDU
             call MPI_DCRSGEMV
      &      (
@@ -290,7 +309,7 @@
             do i = 1, P%Pdim
                P%t(i) = v(i) - P%s(i)
             enddo
-                     
+                                 
 ! RAFFINEMENT ITERATIF (POINT FIXE)            
             call SchwarzVect(TN, P, P%t)            
             call MPI_DVECT_WGT_SYNCH
