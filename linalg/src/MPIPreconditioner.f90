@@ -16,11 +16,11 @@
 
       implicit none 
 !----------------------------------------------------------------------!
-!                 VARIABLES, CONSTANTES ET STRUCTUdTmp3                  !
+!                 VARIABLES, CONSTANTES ET STRUCTURE                  !
 !----------------------------------------------------------------------!
 
 !======================================================================!
-! STRUCTUdTmp3 DE DONNEES                                                !
+! STRUCTURE DE DONNEES                                                !
 !======================================================================!
 ! PRECONDITIONNEUR AU FORMAT CRS
       type MPI_Preconditioner
@@ -62,7 +62,7 @@
          double precision, dimension(:), pointer:: r            =>NULL() 
          double precision, dimension(:), pointer:: s            =>NULL()
          double precision, dimension(:), pointer:: t            =>NULL()
-!          double precision, dimension(:), pointer:: u            =>NULL()
+         double precision, dimension(:), pointer:: u            =>NULL()
 
 ! COMMUNICATIONS
          integer, dimension(:), pointer            :: WEIGHT    =>NULL()
@@ -183,6 +183,9 @@
         
       case('SCHWARZN')
         call newSchwarz(P, ADim, AVal, APtr, AInd, err)
+        
+      case('SCHWARZP')
+        call newSchwarz(P, ADim, AVal, APtr, AInd, err)
 #endif
 
       case default
@@ -197,7 +200,7 @@
          if(err == 0) allocate(P%r(ADim), stat = err)
          if(err == 0) allocate(P%s(ADim), stat = err)
          if(err == 0) allocate(P%t(ADim), stat = err)
-!          if(err == 0) allocate(P%u(ADim), stat = err)
+         if(err == 0) allocate(P%u(ADim), stat = err)
          if(err /= 0) then
             err = MEMORY_ERR()
             call WriteErrMessage(err, 'newPrecond')
@@ -223,6 +226,11 @@
       integer                                   :: idum
       integer                                   :: i, j
       double precision                          :: ddum
+      double precision                          :: nrmA
+      double precision                          :: nrmAt
+      double precision                          :: omega 
+      character(len=1)                          :: T
+      character(len=1)                          :: N
       integer                                   :: err
       double precision :: nrm
 
@@ -254,8 +262,8 @@
      &   P%DRECV_BUF, MPI_SUM, err 
      &   ) 
 
-#ifdef PARDISO_DEF_         
-      case('SCHWARZ')
+#ifdef PARDISO_DEF_     
+      case('SCHWARZ')      
          call SchwarzVect(TN, P, v)
          
 ! COMMUNICATION 
@@ -264,20 +272,59 @@
      &   V, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
      &   P%DRECV_BUF, MPI_SUM, err 
      &   ) 
-     
-      case('SCHWARZN')    
+
+      case('SCHWARZN')
          call DCOPY(P%Pdim, v, 1, P%r, 1)
+         call DZEROS(P%Pdim, P%s)
          
-         call SchwarzVect(TN, P, P%r) 
+         do j = 1, P%MAXFIL
+            call SchwarzVect(TN, P, P%r)
 ! COMMUNICATION 
-         call MPI_DVECT_WGT_SYNCH
-     &   (
-     &   P%r, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
-     &   P%DRECV_BUF, MPI_SUM, err 
-     &   )
-         ddum = 1.0d0
-         if(P%MAXFIL > 1) ddum = (1.0d0-1.0d0/P%MAXFIL)
+            call MPI_DVECT_WGT_SYNCH
+     &      (
+     &      P%r, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE,  
+     &      P%DSEND_BUF, P%DRECV_BUF, MPI_SUM, err 
+     &      )             
+            
+            call DAXPY(P%Pdim, 1.0d0, P%r, 1, P%s, 1)
+            
+            call MPI_DCRSGEMV
+     &      (
+     &      TN, P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%t, 
+     &      P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &      )   
+     
+! CALCUL DU RESIDU
+            call DCOPY(P%Pdim, v, 1, P%r, 1)
+            call DAXPY(P%Pdim, -1.0d0, P%t, 1, P%r, 1)
+         enddo
+         call DCOPY(P%Pdim, P%s, 1, v,1)
+                     
+      case('SCHWARZP') 
+         T = 'T'
+         N = 'N'
+         if(trim(TN)=='T')then 
+            T = 'N'
+            N = 'T'
+         endif
+      
+         call DCOPY(P%Pdim, v, 1, P%u,1)
          
+! APPROXIMATION POLYNOMIAL DE L'INVERSE DE AtA
+         nrmA  = MPI_DNRMP
+     &   (
+     &   P%Ptr(P%PDim+1)-1, P%AVal, 2.0d0, P%WEIGHT, P%SHARE_PART  
+     &   )         
+         omega = 1.0d0/(nrmA*nrmA+1.0d-10)
+                  
+         call MPI_DCRSGEMV
+     &   (
+     &   T, P%PDim, P%AVal,  P%Ptr, P%Ind, v, P%r, P%SHARE_PART, 
+     &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &   )
+         call DCOPY(P%Pdim, P%r, 1, v,1)
+         
+<<<<<<< HEAD
 ! ! CG_NR  
 !          call MPI_DCRSGEMV
 !      &   (
@@ -300,12 +347,17 @@
 ! BOUCLE DE SCHWARZ ADDITIVE
          do j = 1, P%MAXFIL*0
 ! CALCUL DU RESIDU
+=======
+     
+         do j = 1, P%MAXFIL
+>>>>>>> 3b677b65cea56861c07f04beac7830c374cd14d1
             call MPI_DCRSGEMV
      &      (
-     &      TN, P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%s, 
-     &      P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &      N, P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%s, P%SHARE_PART, 
+     &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
      &      )
      
+<<<<<<< HEAD
             do i = 1, P%Pdim
                P%t(i) = v(i) - P%s(i)
             enddo
@@ -313,15 +365,36 @@
 ! RAFFINEMENT ITERATIF (POINT FIXE)            
             call SchwarzVect(TN, P, P%t)            
             call MPI_DVECT_WGT_SYNCH
+=======
+            call MPI_DCRSGEMV
+>>>>>>> 3b677b65cea56861c07f04beac7830c374cd14d1
      &      (
-     &      P%t, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, 
-     &      P%DSEND_BUF, P%DRECV_BUF, MPI_SUM, err 
-     &      ) 
-
-            call DAXPY(P%Pdim, ddum, P%t, 1, P%r, 1)
+     &      T, P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%t, P%SHARE_PART, 
+     &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &      )
+     
+            call DAXPY(P%Pdim, -omega, P%t, 1, P%r, 1)
+            call DAXPY(P%Pdim, 1.0d0, P%r, 1, v, 1)
          enddo
-         
-         call DCOPY(P%Pdim, P%r, 1, v,1)        
+         call DSCAL(P%Pdim, omega, v, 1)        
+                  
+! CALCUL DE v - P(AtA)v                
+         call MPI_DCRSGEMV
+     &   (
+     &   TN, P%PDim, P%AVal,  P%Ptr, P%Ind, v, P%s, P%SHARE_PART, 
+     &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &   )     
+         call DAXPY(P%Pdim, -1.0d0, P%s(i), 1, P%u, 1)
+
+! CORRECTION EN UTILISANT L'INVERSE APPROXIMATIVE DE A (SCHWARZ)
+         call SchwarzVect(TN, P, P%u) 
+! COMMUNICATION 
+         call MPI_DVECT_WGT_SYNCH
+     &   (
+     &   P%u, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
+     &   P%DRECV_BUF, MPI_SUM, err 
+     &   )      
+         call DAXPY(P%Pdim, 1.0d0, P%u, 1, v, 1)
 #endif
    
       case default
@@ -373,6 +446,9 @@
          
       case('SCHWARZN')
          call delSchwarz(P, err)
+         
+      case('SCHWARZP')
+         call delSchwarz(P, err)
 #endif
 
       case default
@@ -404,8 +480,8 @@
       if(associated(P%t)) deallocate(P%t)
       nullify(P%t)
       
-!       if(associated(P%u)) deallocate(P%u)
-!       nullify(P%u)
+      if(associated(P%u)) deallocate(P%u)
+      nullify(P%u)
 
       if(err == OK())then
          P%INITIALIZED = .false.
@@ -1356,11 +1432,12 @@
 !======================================================================!
       subroutine CG_NR
      &  ( 
-     &  ADim, AVal, ARow, ACol, x, b, NBITER, WEIGHT, SHARE_PART, 
+     &  TN, ADim, AVal, ARow, ACol, x, b, NBITER, WEIGHT, SHARE_PART, 
      &  NB_SHARE, DSEND_BUF, DRECV_BUF, err
      &  )
       implicit none 
 ! ARGUMENTS
+      character(len=1), intent(in)                       :: TN
       integer, intent(in)                                :: ADim
       double precision, dimension(:), pointer, intent(in):: AVal
       integer, dimension(:), pointer, intent(in)         :: ARow
@@ -1386,6 +1463,9 @@
       double precision                          :: nrminfx     = 0.0d0
       double precision                          :: STOPTOL     = 0.0d0
       double precision                          :: RTOL        = 0.0d0
+      
+      character(len=1)                          :: N           = ''
+      character(len=1)                          :: T           = ''
      
       integer                                   :: k           = 0
 
@@ -1408,6 +1488,14 @@
 ! INITIALISATION
       nrminfx = MPI_DNRMINF(ADim,x)
       if(nrminfx == 0.0d0) then
+      
+      N = 'N'
+      T = 'T'
+      if(trim(TN)=='T')then 
+         N = 'T'
+         T = 'N'
+      endif 
+      
 ! r = b
          call DCOPY(ADim, b, 1, rspqdx(:,1), 1)
 
@@ -1415,7 +1503,7 @@
 ! r = -A*x
          call MPI_DCRSGEMV
      &   (
-     &    'N', ADim, AVal, ARow, ACol, x, rspqdx(:,1),
+     &    N, ADim, AVal, ARow, ACol, x, rspqdx(:,1),
      &   SHARE_PART, NB_SHARE, DSEND_BUF, DRECV_BUF
      &   )
          call DSCAL(ADim, -1.0d0, rspqdx(:,1), 1)
@@ -1427,7 +1515,7 @@
 ! s = A'*r;
       call MPI_DCRSGEMV
      &   (
-     &    'N', ADim, AVal, ARow, ACol, rspqdx(:,1), rspqdx(:,2),
+     &    T, ADim, AVal, ARow, ACol, rspqdx(:,1), rspqdx(:,2),
      &   SHARE_PART, NB_SHARE, DSEND_BUF, DRECV_BUF
      &   )
      
@@ -1459,7 +1547,7 @@
 ! q = A*p;
          call MPI_DCRSGEMV
      &   (
-     &   'N', ADim, AVal, ARow, ACol, rspqdx(:,3), rspqdx(:,4),
+     &   N, ADim, AVal, ARow, ACol, rspqdx(:,3), rspqdx(:,4),
      &   SHARE_PART, NB_SHARE, DSEND_BUF, DRECV_BUF
      &   )
          
@@ -1480,7 +1568,7 @@
 ! s = A'*r;
          call MPI_DCRSGEMV
      &   (
-     &   'T', ADim, AVal, ARow, ACol, rspqdx(:,1), rspqdx(:,2),
+     &   T, ADim, AVal, ARow, ACol, rspqdx(:,1), rspqdx(:,2),
      &   SHARE_PART, NB_SHARE, DSEND_BUF, DRECV_BUF
      &   )
          
