@@ -275,6 +275,138 @@
       end subroutine MPI_DCRSGEMV
 !======================================================================!
 !                                                                      !
+!======================================================================!
+      double precision function MPI_DCRSNRMINF
+     &   (
+     &   N, Val, Ptr, Ind, y, SHARE_PART, NB_SHARE, DSEND_BUF, 
+     &   DRECV_BUF 
+     &   )
+      implicit none 
+! ARGUMENTS  
+      integer, intent(in)                             :: N
+      double precision, dimension(:), intent(in)      :: Val
+      integer, dimension(:), intent(in)               :: Ptr
+      integer, dimension(:), intent(in)               :: Ind
+      double precision, dimension(:), intent(inout)   :: y
+      integer, dimension(:), intent(inout)            :: SHARE_PART
+      integer, intent(in)                             :: NB_SHARE
+      double precision, dimension(:), intent(inout)   :: DSEND_BUF
+      double precision, dimension(:), intent(inout)   :: DRECV_BUF
+
+! VARIABLES
+      integer                                         :: i
+      integer                                         :: j 
+      integer                                         :: jj
+      integer                                         :: idum
+      integer                                         :: err
+      double precision                                :: ddum
+      
+! INITIALISATION 
+      call DZEROS(NB_SHARE,DSEND_BUF)
+      
+! CORPS DE LA FONCTION
+      do i = 1, N
+         ddum = 0.0d0           
+         do j = Ptr(i), Ptr(i+1)-1
+            ddum = ddum + ABS(Val(j))
+         enddo
+         y(i) = ddum
+         
+         idum = ABS(SHARE_PART(i))
+         if(idum /= 0) DSEND_BUF(idum) = ddum
+      enddo
+      
+! COMMUNICATION 
+      call MPI_ALLREDUCE
+     &   (
+     &   DSEND_BUF, DRECV_BUF, NB_SHARE, MPI_DOUBLE, MPI_SUM, 
+     &   MPI_COMM_WORLD, err
+     &   )
+     
+! CORRECTION DE LA MULTIPLICATION 
+      ddum = 0.0d0
+      do i = 1, N
+         idum = ABS(SHARE_PART(i))
+         if(idum > 0) y(i) = DRECV_BUF(idum)
+         ddum = MAX(ddum,y(i))
+      enddo
+      
+      call MPI_ALLREDUCE
+     &   (
+     &   ddum, MPI_DCRSNRMINF, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD, 
+     &   err
+     &   )
+
+      return
+      end function MPI_DCRSNRMINF 
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      double precision function MPI_DCRSNRM1
+     &   (
+     &   N, Val, Ptr, Ind, y, SHARE_PART, NB_SHARE, DSEND_BUF, 
+     &   DRECV_BUF 
+     &   )
+      implicit none 
+! ARGUMENTS  
+      integer, intent(in)                             :: N
+      double precision, dimension(:), intent(in)      :: Val
+      integer, dimension(:), intent(in)               :: Ptr
+      integer, dimension(:), intent(in)               :: Ind
+      double precision, dimension(:), intent(inout)   :: y
+      integer, dimension(:), intent(inout)            :: SHARE_PART
+      integer, intent(in)                             :: NB_SHARE
+      double precision, dimension(:), intent(inout)   :: DSEND_BUF
+      double precision, dimension(:), intent(inout)   :: DRECV_BUF
+
+! VARIABLES
+      integer                                         :: i
+      integer                                         :: j 
+      integer                                         :: jj
+      integer                                         :: idum
+      integer                                         :: err
+      double precision                                :: ddum
+      
+! INITIALISATION 
+      call DZEROS(NB_SHARE,DSEND_BUF)
+      
+! CORPS DE LA FONCTION
+      call DZEROS(N,y)      
+      do i = 1, N
+         do j = Ptr(i), Ptr(i+1)-1
+            jj = Ind(j) 
+            y(jj) = y(jj) + ABS(Val(j))
+            
+            idum = ABS(SHARE_PART(jj))
+            if(idum > 0) DSEND_BUF(idum) = y(jj)
+         enddo
+      enddo
+      
+! COMMUNICATION 
+      call MPI_ALLREDUCE
+     &   (
+     &   DSEND_BUF, DRECV_BUF, NB_SHARE, MPI_DOUBLE, MPI_SUM, 
+     &   MPI_COMM_WORLD, err
+     &   )
+     
+! CORRECTION DE LA MULTIPLICATION 
+      ddum = 0.0d0
+      do i = 1, N
+         idum = ABS(SHARE_PART(i))
+         if(idum > 0) y(i) = DRECV_BUF(idum)
+         ddum = MAX(ddum,y(i))
+      enddo
+      
+      call MPI_ALLREDUCE
+     &   (
+     &   ddum, MPI_DCRSNRM1, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD, 
+     &   err
+     &   )
+
+      return
+      end function MPI_DCRSNRM1
+!======================================================================!
+!                                                                      !
 !======================================================================!  
       subroutine MPI_DVECT_WGT_EXPAND_REDUCE
      &  (

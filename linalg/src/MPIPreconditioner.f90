@@ -228,6 +228,10 @@
       double precision                          :: ddum
       double precision                          :: nrmA
       double precision                          :: nrmAt
+      double precision                          :: d
+      double precision                          :: c
+      double precision                          :: alpha
+      double precision                          :: beta
       double precision                          :: omega 
       character(len=1)                          :: T
       character(len=1)                          :: N
@@ -307,67 +311,39 @@
             T = 'N'
             N = 'T'
          endif
-      
          call DCOPY(P%Pdim, v, 1, P%u,1)
          
-! APPROXIMATION POLYNOMIAL DE L'INVERSE DE AtA
-         nrmA  = MPI_DNRMP
+! BORNE SUP DU RAYON SPECTRAL DE AtA         
+         nrmAt = MPI_DCRSNRM1
      &   (
-     &   P%Ptr(P%PDim+1)-1, P%AVal, 2.0d0, P%WEIGHT, P%SHARE_PART  
-     &   )         
-         omega = 1.0d0/(nrmA*nrmA+1.0d-10)
-                  
+     &   P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%SHARE_PART, P%NB_SHARE, 
+     &   P%DSEND_BUF, P%DRECV_BUF 
+     &   )
+     
+         nrmA = MPI_DCRSNRMINF
+     &   (
+     &   P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%SHARE_PART, P%NB_SHARE, 
+     &   P%DSEND_BUF, P%DRECV_BUF 
+     &   )
+         omega = 1.0d0/(nrmAt*nrmA)
+         
+! r = Atv
          call MPI_DCRSGEMV
      &   (
      &   T, P%PDim, P%AVal,  P%Ptr, P%Ind, v, P%r, P%SHARE_PART, 
      &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
      &   )
-         call DCOPY(P%Pdim, P%r, 1, v,1)
-         
-<<<<<<< HEAD
-! ! CG_NR  
-!          call MPI_DCRSGEMV
-!      &   (
-!      &   TN, P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%s, 
-!      &   P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
-!      &   )
-!      
-!          do i = 1, P%Pdim
-!             P%t(i) = v(i) - P%s(i)
-!          enddo
-!          
-!          call CG_NR
-!      &   ( 
-!      &   P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%t, P%MAXFIL, P%WEIGHT,  
-!      &   P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF, err
-!      &   )
-!      
-!          call DAXPY(P%Pdim, 1.0d0, P%s, 1, P%r, 1)
-         
-! BOUCLE DE SCHWARZ ADDITIVE
-         do j = 1, P%MAXFIL*0
-! CALCUL DU RESIDU
-=======
-     
+         call DCOPY(P%Pdim, P%r, 1, v, 1)
+
+! APPROXIMATION POLYNOMIAL DE L'INVERSE DE AtA (VON NEUMANN)
          do j = 1, P%MAXFIL
->>>>>>> 3b677b65cea56861c07f04beac7830c374cd14d1
             call MPI_DCRSGEMV
      &      (
      &      N, P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%s, P%SHARE_PART, 
      &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
      &      )
      
-<<<<<<< HEAD
-            do i = 1, P%Pdim
-               P%t(i) = v(i) - P%s(i)
-            enddo
-                                 
-! RAFFINEMENT ITERATIF (POINT FIXE)            
-            call SchwarzVect(TN, P, P%t)            
-            call MPI_DVECT_WGT_SYNCH
-=======
             call MPI_DCRSGEMV
->>>>>>> 3b677b65cea56861c07f04beac7830c374cd14d1
      &      (
      &      T, P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%t, P%SHARE_PART, 
      &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
@@ -378,13 +354,13 @@
          enddo
          call DSCAL(P%Pdim, omega, v, 1)        
                   
-! CALCUL DE v - P(AtA)v                
+! CALCUL DE v - A(P(AtA)v)                
          call MPI_DCRSGEMV
      &   (
      &   TN, P%PDim, P%AVal,  P%Ptr, P%Ind, v, P%s, P%SHARE_PART, 
      &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
      &   )     
-         call DAXPY(P%Pdim, -1.0d0, P%s(i), 1, P%u, 1)
+         call DAXPY(P%Pdim, -1.0d0, P%s, 1, P%u, 1)
 
 ! CORRECTION EN UTILISANT L'INVERSE APPROXIMATIVE DE A (SCHWARZ)
          call SchwarzVect(TN, P, P%u) 
@@ -395,6 +371,85 @@
      &   P%DRECV_BUF, MPI_SUM, err 
      &   )      
          call DAXPY(P%Pdim, 1.0d0, P%u, 1, v, 1)
+         
+!       case('SCHWARZC') 
+!          T = 'T'
+!          N = 'N'
+!          if(trim(TN)=='T')then 
+!             T = 'N'
+!             N = 'T'
+!          endif
+!                   
+! ! BORNE SUP DU RAYON SPECTRAL DE AtA
+!          nrmAt = MPI_DCRSNRM1
+!      &   (
+!      &   P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%SHARE_PART, P%NB_SHARE, 
+!      &   P%DSEND_BUF, P%DRECV_BUF 
+!      &   )
+!      
+!          nrmA = MPI_DCRSNRMINF
+!      &   (
+!      &   P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%SHARE_PART, P%NB_SHARE, 
+!      &   P%DSEND_BUF, P%DRECV_BUF 
+!      &   )
+!      
+!          d=nrmAt*nrmA/2.0d0
+!          c=nrmAt*nrmA/2.0d0
+!          call DZEROS(P%Pdim, P%s)
+!      
+!          call MPI_DCRSGEMV
+!      &   (
+!      &   T, P%PDim, P%AVal,  P%Ptr, P%Ind, v, P%r, P%SHARE_PART, 
+!      &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+!      &   )
+!          call DCOPY(P%Pdim, P%r, 1, P%u,1) 
+!      
+! ! APPROXIMATION POLYNOMIAL DE L'INVERSE DE AtA (CHEBYSHEV)         
+!          do j = 1, P%MAXFIL
+!             if (j==1)then
+!                call DCOPY(P%Pdim, P%r, 1, P%t,1)
+!                alpha=1.0d0/d;
+!             else
+!                beta=(c*alpha/2.0d0)**2.0d0;
+!                alpha=1.0d0/(d - beta/alpha);
+!                
+!                call DSCAL(P%Pdim, beta, P%t, 1)
+!                call DAXPY(P%Pdim, 1.0d0, P%r, 1, P%t, 1)
+!             endif
+!       
+!             call DAXPY(P%Pdim, alpha, P%t, 1, P%s, 1)
+!             
+!             call MPI_DCRSGEMV
+!      &      (
+!      &      N, P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%dtmp, P%SHARE_PART, 
+!      &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+!      &      )
+!      
+!             call MPI_DCRSGEMV
+!      &      (
+!      &      T, P%PDim, P%AVal,  P%Ptr, P%Ind, P%dtmp, P%r, P%SHARE_PART, 
+!      &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+!      &      )
+!             call DSCAL(P%Pdim, -1.0d0, P%r, 1)
+!             call DAXPY(P%Pdim, 1.0d0, P%u, 1, P%r, 1)
+!          enddo
+!          
+! ! CALCUL DE v - A(P(AtA)v)                
+!          call MPI_DCRSGEMV
+!      &   (
+!      &   TN, P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%r, P%SHARE_PART, 
+!      &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+!      &   )     
+!          call DAXPY(P%Pdim, -1.0d0, P%r, 1, v, 1)
+!          
+! ! CORRECTION EN UTILISANT L'INVERSE APPROXIMATIVE DE A (SCHWARZ)
+!          call SchwarzVect(TN, P, v) 
+!          call MPI_DVECT_WGT_SYNCH
+!      &   (
+!      &   v, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
+!      &   P%DRECV_BUF, MPI_SUM, err 
+!      &   )   
+!          call DAXPY(P%Pdim, 1.0d0, P%s, 1, v, 1) 
 #endif
    
       case default
@@ -713,7 +768,7 @@
       double precision                          :: Pik
       integer,allocatable,dimension(:)          :: Pi
       double precision,allocatable,dimension(:) :: LUi
-      double precision                          :: NormAi
+      double precision                          :: nrmAi
       double precision                          :: PikTol
       double precision                          :: mPikTol
       
@@ -763,16 +818,16 @@
       MAXFIL = (2*iMAXFIL*ADim)/(2*(ADim - 1))
 
       do i = 2,ADim         
-         NormAi = 0.0d0
+         nrmAi = 0.0d0
 ! POINTEUR SUR LES ELEMENT DE LA LIGNE i
          do j = APtr(i), APtr(i+1)-1
             jj      = AInd(j)
             Pi(jj)  = j
             LUi(jj) = Aval(j)
-            NormAi  = max(NormAi, abs(Aval(j)))
+            nrmAi  = max(nrmAi, abs(Aval(j)))
          enddo 
-         PikTol  =  NormAi*1.0d-4
-         mPikTol = -NormAi*1.0d-4
+         PikTol  =  nrmAi*1.0d-4
+         mPikTol = -nrmAi*1.0d-4
 
 ! IL N'A PAS D'ELEMENT DIAGONAL
          if(Pi(i) == 0) then 
@@ -1326,7 +1381,7 @@
       integer                                   :: err
       integer                                   :: i 
       
-      P%iparm(12) = 0 !resolution normale
+      P%iparm(12) = 0 !resolution nrmAle
       P%phase     = 33
       
       call pardiso 
@@ -1427,177 +1482,6 @@
       return
       end subroutine delPDSSchwarz
 #endif      
-!======================================================================!
-!                                                                      !
-!======================================================================!
-      subroutine CG_NR
-     &  ( 
-     &  TN, ADim, AVal, ARow, ACol, x, b, NBITER, WEIGHT, SHARE_PART, 
-     &  NB_SHARE, DSEND_BUF, DRECV_BUF, err
-     &  )
-      implicit none 
-! ARGUMENTS
-      character(len=1), intent(in)                       :: TN
-      integer, intent(in)                                :: ADim
-      double precision, dimension(:), pointer, intent(in):: AVal
-      integer, dimension(:), pointer, intent(in)         :: ARow
-      integer, dimension(:), pointer, intent(in)         :: ACol
-      double precision, dimension(:), intent(inout)      :: x
-      double precision, dimension(:), intent(in)         :: b
-      integer, intent(in)                                :: NBITER
-      integer, dimension(:), intent(inout)               :: WEIGHT    
-      integer, dimension(:), intent(inout)               :: SHARE_PART
-      integer, intent(in)                                :: NB_SHARE
-      double precision,dimension(:), intent(inout)       :: DSEND_BUF     
-      double precision,dimension(:), intent(inout)       :: DRECV_BUF 
-      integer, intent(out)                               :: err
-
-! VARIABLE(S)
-      double precision, dimension(:,:), pointer :: rspqdx      =>NULL()
-      double precision                          :: rho0        = 0.0d0
-      double precision                          :: rho1        = 0.0d0
-      double precision                          :: qtq         = 0.0d0
-      double precision                          :: alpha       = 0.0d0
-      double precision                          :: beta        = 0.0d0
-      double precision                          :: nrm2r       = 0.0d0
-      double precision                          :: nrminfx     = 0.0d0
-      double precision                          :: STOPTOL     = 0.0d0
-      double precision                          :: RTOL        = 0.0d0
-      
-      character(len=1)                          :: N           = ''
-      character(len=1)                          :: T           = ''
-     
-      integer                                   :: k           = 0
-
-! rpw
-! r  s  p  q  dx
-! 1  2  3  4  5
-
-! FONCTION(S)
-      double precision, external                :: DDOT
-      double precision, external                :: DNRM2
-
-! ALLOCATION(S)
-      allocate(rspqdx(ADim,5), stat = err)
-      if(err /= 0) then 
-         err = MEMORY_ERR()
-         call WriteErrMessage(err,'CG_NR')
-         return
-      endif
-
-! INITIALISATION
-      nrminfx = MPI_DNRMINF(ADim,x)
-      if(nrminfx == 0.0d0) then
-      
-      N = 'N'
-      T = 'T'
-      if(trim(TN)=='T')then 
-         N = 'T'
-         T = 'N'
-      endif 
-      
-! r = b
-         call DCOPY(ADim, b, 1, rspqdx(:,1), 1)
-
-      else
-! r = -A*x
-         call MPI_DCRSGEMV
-     &   (
-     &    N, ADim, AVal, ARow, ACol, x, rspqdx(:,1),
-     &   SHARE_PART, NB_SHARE, DSEND_BUF, DRECV_BUF
-     &   )
-         call DSCAL(ADim, -1.0d0, rspqdx(:,1), 1)
-
-! r  = b-A*x 
-         call DAXPY(ADim, 1.0d0, b(1:ADim), 1, rspqdx(:,1), 1)
-      endif
-
-! s = A'*r;
-      call MPI_DCRSGEMV
-     &   (
-     &    T, ADim, AVal, ARow, ACol, rspqdx(:,1), rspqdx(:,2),
-     &   SHARE_PART, NB_SHARE, DSEND_BUF, DRECV_BUF
-     &   )
-     
-! rho0 = s'*s;
-      rho0  = MPI_DDOT
-     &        (
-     &        ADim, rspqdx(:,2), rspqdx(:,2), WEIGHT, SHARE_PART
-     &        )
-      rho1  = rho0;
-      
-! p = s;
-      call DCOPY(ADim, rspqdx(:,2), 1, rspqdx(:,3), 1)
-      
-! q  = 0.0d0
-      call DZEROS(ADim, rspqdx(:,4))
-
-! dx = 0.0d0
-      call DZEROS(ADim, rspqdx(:,5))
-      
-! TOTERANCE DYNAMIQUE
-      STOPTOL = 1.0d-6
-      nrm2r = SQRT(rho1) + STOPTOL
-      k = 0
-      
-! BOUCLE PRINCIPALE
-      do while(k < NBITER .and. nrm2r > STOPTOL)
-         k = k + 1
-
-! q = A*p;
-         call MPI_DCRSGEMV
-     &   (
-     &   N, ADim, AVal, ARow, ACol, rspqdx(:,3), rspqdx(:,4),
-     &   SHARE_PART, NB_SHARE, DSEND_BUF, DRECV_BUF
-     &   )
-         
-! alpha = rho1/qtq   
-         qtq   = MPI_DDOT
-     &           (
-     &           ADim, rspqdx(:,4), rspqdx(:,4), WEIGHT, 
-     &           SHARE_PART
-     &           )
-         alpha = rho1/qtq
-         
-! dx = dx + alpha*p;
-         call DAXPY(ADim, alpha, rspqdx(:,3), 1, rspqdx(:,5), 1)
-
-! r = r - alpha*q;
-         call DAXPY(ADim, -alpha, rspqdx(:,4), 1, rspqdx(:,1), 1)
-
-! s = A'*r;
-         call MPI_DCRSGEMV
-     &   (
-     &   T, ADim, AVal, ARow, ACol, rspqdx(:,1), rspqdx(:,2),
-     &   SHARE_PART, NB_SHARE, DSEND_BUF, DRECV_BUF
-     &   )
-         
-         rho0 = rho1
-! rho1 = s'*s;
-         rho1  = MPI_DDOT
-     &           (
-     &           ADim, rspqdx(:,2), rspqdx(:,2), WEIGHT, SHARE_PART
-     &           )
-
-         beta = rho1/rho0
-! p = s + beta*p;
-         call DSCAL(ADim, beta, rspqdx(:,3), 1)
-         call DAXPY(ADim, 1.0d0, rspqdx(:,2), 1, rspqdx(:,3), 1)
-
-         nrm2r = DSQRT(rho1)
-      enddo
-      
-! x = x + dx 
-      call DAXPY(ADim, 1.0d0, rspqdx(:,5), 1, x(1:ADim), 1)
-      
-! DESALLOCATION
-      deallocate(rspqdx)
-      nullify(rspqdx)
-
-      err = OK()
-
-      return 
-      end subroutine CG_NR    
 !======================================================================!
 !                                                                      !
 !======================================================================!
