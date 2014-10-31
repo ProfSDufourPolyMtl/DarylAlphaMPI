@@ -1303,6 +1303,7 @@ class DarylDisplay:
 		LPType3 = self.create_radio_button(LPRECOND, '    SCHWARZ', self.LPType.upper()=='SCHWARZ', self.set_LPType_event)
 		LPType4 = self.create_radio_button(LPRECOND, '    SCHWARZN', self.LPType.upper()=='SCHWARZN', self.set_LPType_event)
 		LPType5 = self.create_radio_button(LPRECOND, '    SCHWARZP', self.LPType.upper()=='SCHWARZP', self.set_LPType_event)
+		LPType6 = self.create_radio_button(LPRECOND, '    SCHWARZC', self.LPType.upper()=='SCHWARZC', self.set_LPType_event)
 		
 		RPrecond=urwid.CheckBox("Preconditionneur a droite", self.RPrecond.upper()=='.TRUE.', False, on_state_change=self.set_RPrecond_event)
 		RPrecond=urwid.AttrWrap(RPrecond, 'checkbox', 'checkbox')
@@ -1312,6 +1313,7 @@ class DarylDisplay:
 		RPType3 = self.create_radio_button(RPRECOND, '    SCHWARZ', self.RPType.upper()=='SCHWARZ', self.set_RPType_event)
 		RPType4 = self.create_radio_button(RPRECOND, '    SCHWARZN', self.RPType.upper()=='SCHWARZN', self.set_RPType_event)
 		RPType5 = self.create_radio_button(RPRECOND, '    SCHWARZP', self.RPType.upper()=='SCHWARZP', self.set_RPType_event)
+		RPType6 = self.create_radio_button(RPRECOND, '    SCHWARZC', self.RPType.upper()=='SCHWARZC', self.set_RPType_event)
 		
 		param         = urwid.Text( [('subtitle',"Parametres")])
 		maxfil        = self.create_edit("   N/P_N  : ", self.Maxfil, self.edit_maxfil_event)
@@ -1333,8 +1335,8 @@ class DarylDisplay:
 		pile2 = urwid.Pile([krylov, CG, MINRES, SYMMLQ, CGS, BICG, BICGSTAB, BICGSTAB2, QMR, TFQMR, GMRES, GCR], focus_item=1)
 		pile3 = urwid.Pile([projeted, PCG, PMINRES, PSYMMLQ, PCGS, PBICG, PBICGSTAB, PBICGSTAB2, PQMR, PTFQMR, PGMRES, PGCR], focus_item=1) 
 		
-		pile4 = urwid.Pile([parameter, Reordering, BlankTitle, LPrecond,LPType1,LPType2,LPType3,LPType4,LPType5,BlankTitle,
-		      RPrecond,RPType1,RPType2,RPType3,RPType4,RPType5,BlankTitle, param, maxfil, BlankTitle, Tolerances,atol,maxTol], focus_item=1)
+		pile4 = urwid.Pile([parameter, Reordering, BlankTitle, LPrecond,LPType1,LPType2,LPType3,LPType4,LPType5,LPType6,BlankTitle,
+		      RPrecond,RPType1,RPType2,RPType3,RPType4,RPType5,RPType6,BlankTitle, param, maxfil, BlankTitle, Tolerances,atol,maxTol], focus_item=1)
 		
 		solver = urwid.Columns([pile1, pile2, pile4],0, focus_column=1)
 		

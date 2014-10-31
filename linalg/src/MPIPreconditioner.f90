@@ -186,6 +186,9 @@
         
       case('SCHWARZP')
         call newSchwarz(P, ADim, AVal, APtr, AInd, err)
+        
+      case('SCHWARZC')
+        call newSchwarz(P, ADim, AVal, APtr, AInd, err)
 #endif
 
       case default
@@ -372,84 +375,84 @@
      &   )      
          call DAXPY(P%Pdim, 1.0d0, P%u, 1, v, 1)
          
-!       case('SCHWARZC') 
-!          T = 'T'
-!          N = 'N'
-!          if(trim(TN)=='T')then 
-!             T = 'N'
-!             N = 'T'
-!          endif
-!                   
-! ! BORNE SUP DU RAYON SPECTRAL DE AtA
-!          nrmAt = MPI_DCRSNRM1
-!      &   (
-!      &   P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%SHARE_PART, P%NB_SHARE, 
-!      &   P%DSEND_BUF, P%DRECV_BUF 
-!      &   )
-!      
-!          nrmA = MPI_DCRSNRMINF
-!      &   (
-!      &   P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%SHARE_PART, P%NB_SHARE, 
-!      &   P%DSEND_BUF, P%DRECV_BUF 
-!      &   )
-!      
-!          d=nrmAt*nrmA/2.0d0
-!          c=nrmAt*nrmA/2.0d0
-!          call DZEROS(P%Pdim, P%s)
-!      
-!          call MPI_DCRSGEMV
-!      &   (
-!      &   T, P%PDim, P%AVal,  P%Ptr, P%Ind, v, P%r, P%SHARE_PART, 
-!      &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
-!      &   )
-!          call DCOPY(P%Pdim, P%r, 1, P%u,1) 
-!      
-! ! APPROXIMATION POLYNOMIAL DE L'INVERSE DE AtA (CHEBYSHEV)         
-!          do j = 1, P%MAXFIL
-!             if (j==1)then
-!                call DCOPY(P%Pdim, P%r, 1, P%t,1)
-!                alpha=1.0d0/d;
-!             else
-!                beta=(c*alpha/2.0d0)**2.0d0;
-!                alpha=1.0d0/(d - beta/alpha);
-!                
-!                call DSCAL(P%Pdim, beta, P%t, 1)
-!                call DAXPY(P%Pdim, 1.0d0, P%r, 1, P%t, 1)
-!             endif
-!       
-!             call DAXPY(P%Pdim, alpha, P%t, 1, P%s, 1)
-!             
-!             call MPI_DCRSGEMV
-!      &      (
-!      &      N, P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%dtmp, P%SHARE_PART, 
-!      &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
-!      &      )
-!      
-!             call MPI_DCRSGEMV
-!      &      (
-!      &      T, P%PDim, P%AVal,  P%Ptr, P%Ind, P%dtmp, P%r, P%SHARE_PART, 
-!      &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
-!      &      )
-!             call DSCAL(P%Pdim, -1.0d0, P%r, 1)
-!             call DAXPY(P%Pdim, 1.0d0, P%u, 1, P%r, 1)
-!          enddo
-!          
-! ! CALCUL DE v - A(P(AtA)v)                
-!          call MPI_DCRSGEMV
-!      &   (
-!      &   TN, P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%r, P%SHARE_PART, 
-!      &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
-!      &   )     
-!          call DAXPY(P%Pdim, -1.0d0, P%r, 1, v, 1)
-!          
-! ! CORRECTION EN UTILISANT L'INVERSE APPROXIMATIVE DE A (SCHWARZ)
-!          call SchwarzVect(TN, P, v) 
-!          call MPI_DVECT_WGT_SYNCH
-!      &   (
-!      &   v, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
-!      &   P%DRECV_BUF, MPI_SUM, err 
-!      &   )   
-!          call DAXPY(P%Pdim, 1.0d0, P%s, 1, v, 1) 
+      case('SCHWARZC') 
+         T = 'T'
+         N = 'N'
+         if(trim(TN)=='T')then 
+            T = 'N'
+            N = 'T'
+         endif
+                  
+! BORNE SUP DU RAYON SPECTRAL DE AtA
+         nrmAt = MPI_DCRSNRM1
+     &   (
+     &   P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%SHARE_PART, P%NB_SHARE, 
+     &   P%DSEND_BUF, P%DRECV_BUF 
+     &   )
+     
+         nrmA = MPI_DCRSNRMINF
+     &   (
+     &   P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%SHARE_PART, P%NB_SHARE, 
+     &   P%DSEND_BUF, P%DRECV_BUF 
+     &   )
+     
+         d=nrmAt*nrmA/2.0d0
+         c=nrmAt*nrmA/2.0d0
+         call DZEROS(P%Pdim, P%s)
+     
+         call MPI_DCRSGEMV
+     &   (
+     &   T, P%PDim, P%AVal,  P%Ptr, P%Ind, v, P%r, P%SHARE_PART, 
+     &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &   )
+         call DCOPY(P%Pdim, P%r, 1, P%u,1) 
+     
+! APPROXIMATION POLYNOMIAL DE L'INVERSE DE AtA (CHEBYSHEV)         
+         do j = 1, P%MAXFIL
+            if (j==1)then
+               call DCOPY(P%Pdim, P%r, 1, P%t,1)
+               alpha=1.0d0/d;
+            else
+               beta=(c*alpha/2.0d0)**2.0d0;
+               alpha=1.0d0/(d - beta/alpha);
+               
+               call DSCAL(P%Pdim, beta, P%t, 1)
+               call DAXPY(P%Pdim, 1.0d0, P%r, 1, P%t, 1)
+            endif
+      
+            call DAXPY(P%Pdim, alpha, P%t, 1, P%s, 1)
+            
+            call MPI_DCRSGEMV
+     &      (
+     &      N, P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%dtmp, P%SHARE_PART, 
+     &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &      )
+     
+            call MPI_DCRSGEMV
+     &      (
+     &      T, P%PDim, P%AVal,  P%Ptr, P%Ind, P%dtmp, P%r, P%SHARE_PART, 
+     &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &      )
+            call DSCAL(P%Pdim, -1.0d0, P%r, 1)
+            call DAXPY(P%Pdim, 1.0d0, P%u, 1, P%r, 1)
+         enddo
+         
+! CALCUL DE v - A(P(AtA)v)                
+         call MPI_DCRSGEMV
+     &   (
+     &   TN, P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%r, P%SHARE_PART, 
+     &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &   )     
+         call DAXPY(P%Pdim, -1.0d0, P%r, 1, v, 1)
+         
+! CORRECTION EN UTILISANT L'INVERSE APPROXIMATIVE DE A (SCHWARZ)
+         call SchwarzVect(TN, P, v) 
+         call MPI_DVECT_WGT_SYNCH
+     &   (
+     &   v, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
+     &   P%DRECV_BUF, MPI_SUM, err 
+     &   )   
+         call DAXPY(P%Pdim, 1.0d0, P%s, 1, v, 1) 
 #endif
    
       case default
@@ -503,6 +506,9 @@
          call delSchwarz(P, err)
          
       case('SCHWARZP')
+         call delSchwarz(P, err)
+         
+      case('SCHWARZC')
          call delSchwarz(P, err)
 #endif
 
