@@ -3322,8 +3322,8 @@
      &   ,VMD%nbIntDNode
       
       do i = 1, VMD%nbNode
-         write(IOS_COORD,'(E23.16,1x,E23.16,1x,E23.16)') 
-     &   VMD%Coord(1:3,i) 
+         write(IOS_COORD,'(i0,1x, E23.16,1x,E23.16,1x,E23.16)') 
+     &   VMD%MergedNode(i), VMD%Coord(1:3,i) 
       enddo
       
       close(IOS_COORD)

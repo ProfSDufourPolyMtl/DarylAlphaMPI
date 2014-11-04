@@ -329,7 +329,7 @@
      &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
      &   )
          nrmA  = MPI_DNRMINF(P%PDim,P%t)       
-         omega = 1.0d0/nrmA
+         omega = 1.0d0/(2.0d0*nrmA)
                            
          call MPI_DCRSGEMV
      &   (
