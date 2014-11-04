@@ -627,7 +627,7 @@
 
 ! VARIABLE(S) 
       integer                                   :: nbElement  
-      integer                                   :: nbNode           
+!       integer                                   :: nbNode           
       integer                                   :: nbUnknown
       integer                                   :: nbDOF
       
@@ -635,10 +635,10 @@
       
 
 ! RECCUPERATION DES DONNEES NECESSAIRES DA LE MODULE MESH
-      nbElement   = getMeshNbElement(MD,err) 
-      nbNode      = getMeshNbNode(MD,err) 
-      nbUnknown   = getMeshVarNbUnknown(MD,'',err)
-      nbDOF       = getMeshNbDOF(MD,err)
+      nbElement   = getMeshGlbNbElement(MD,err) 
+!       nbNode      = getMeshGlbNbGeoNode(MD,err) 
+      nbUnknown   = getMeshGlbnbUnknown(MD,err)
+      nbDOF       = getMeshGlbNbDOF(MD,err)
 
 ! IMPRESSION A L'ECRAN DES DONNEES RECUEILLIES
       open(unit=IOS_LOG, file=IOS_LOGFILE, action='write')
@@ -1087,8 +1087,8 @@
       write(IOS_LOG,'(a,1x,i0,t61,a)') 
      &   "| Nombre d'elements            : ", nbElement,             "|"
 
-      write(IOS_LOG,'(a,1x,i0,t61,a)') 
-     &   "| Nombre de noeuds total       : ", nbNode,                "|"
+!       write(IOS_LOG,'(a,1x,i0,t61,a)') 
+!      &   "| Nombre de noeuds geometriques: ", nbNode,                "|"
 
       write(IOS_LOG,'(a,1x,i0,t61,a)') 
      &   "| Nombre de degres de liberte  : ", nbDOF,                 "|"
