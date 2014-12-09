@@ -149,6 +149,14 @@
       integer, dimension(:), pointer            :: DirCndNodeNb =>NULL()
 
       logical                                   :: isDirCnd     =.false.
+      
+! MULTIPLICATEURS DE LAGRANGE POUR LES CONDITIONS DE FRICTIONS
+      integer                                   :: FNbData      = 0
+            
+      integer, dimension(:), pointer            :: FrictionData =>NULL()
+      integer, dimension(:), pointer            :: FrictionDOF  =>NULL()
+      
+      logical                                   :: isFriction   =.false.
 
 ! NOMBRE DE DEGRES DE LIBERTE
       integer                                   :: nbDOF        = 0
@@ -736,7 +744,17 @@
       if(associated(VMD%DirCndNodeNb)) then 
          deallocate(VMD%DirCndNodeNb)
          nullify(VMD%DirCndNodeNb)
-      endif      
+      endif 
+      
+      if(associated(VMD%FrictionData)) then 
+         deallocate(VMD%FrictionData)
+         nullify(VMD%FrictionData)
+      endif
+      
+      if(associated(VMD%FrictionDOF)) then 
+         deallocate(VMD%FrictionDOF)
+         nullify(VMD%FrictionDOF)
+      endif
       
       if(associated(VMD%QNumbr)) then 
          deallocate(VMD%QNumbr)
@@ -4683,7 +4701,11 @@
      &   "|       * Initialisation des conditions de courrants        |"
       call RestrictCurrent(MD, GLB, LOC, err)
       
-
+! INITIALISATION DES CONDITIONS DE FRICTION (CONDITION NE CREANT AUCUN DDL)
+      if(message) write(IOS_STDOUT,'(a)') 
+     &   "|       * Initialisation des conditions de friction         |"
+      call FrictionInitialize(MD,err)
+      
 ! CONSTRUCTION DES TABLES NUMER
       if(message) write(IOS_STDOUT,'(a)') 
      &   "|       * Construction des tables de numerotation           |"
@@ -4784,7 +4806,54 @@
 
       err = OK()
       return
-      end subroutine getVirtMeshElNumbr               
+      end subroutine getVirtMeshElNumbr  
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine getVirtMeshVarElNumbr(VMD, e, var, elNumbr, err)
+      implicit none 
+! ARGUMENT(S)     
+      type(VirtMeshData), intent(in)            :: VMD
+      integer, intent(in)                       :: e
+      character(len=*), intent(in)              :: var
+      integer, dimension(:), intent(inout)      :: elNumbr
+      integer, intent(out)                      :: err
+
+! VARIABLE(S)
+      integer                                   :: VarNBELDOF
+      integer, dimension(:), pointer            :: VarELDOFIND  =>NULL()
+
+! VARIABLE(S)
+      integer                                   :: i            = 0
+      integer                                   :: j            = 0
+      integer                                   :: m            = 0 
+      integer                                   :: ID           = 0
+
+!VERIFICATION
+      if(.not. VMD%INITIALIZED)then
+         elNumbr = 0
+
+         err = FAILURE()
+         call WriteErrMessage(err, 'getVirtMeshVarElNumbr')
+         return 
+      endif
+
+! CORPS DE LA FONCTION 
+      ID         = getVarID(trim(var),err)
+      VarNBELDOF = getVarNBELDOF(VMD%ED,trim(var),err)    
+      call getVarELDOFIND(VMD%ED,trim(var), VarELDOFIND,err)
+      
+      do i = 1, VarNBELDOF
+         j = VarELDOFIND(i)
+         m = VMD%connect(j,e) + VMD%Var(ID)%Offset(i)
+         elNumbr(i) = VMD%Var(ID)%numbr(m)
+      enddo
+
+      nullify(VarELDOFIND)
+
+      err = OK()
+      return
+      end subroutine getVirtMeshVarElNumbr
 !======================================================================!
 !                                                                      !
 !======================================================================!
@@ -6546,7 +6615,173 @@
 
       isDirCnd = MD%LOC%isDirCnd
       return
-      end function isDirCnd      
+      end function isDirCnd  
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine FrictionInitialize(MD,err)
+      implicit none 
+! ARGUMENT
+      type(MeshData), intent(inout)             :: MD
+      integer, intent(out)                      :: err
+
+! VARIABLES
+      integer                                   :: i
+      integer                                   :: j
+      integer                                   :: k
+      integer                                   :: n
+      integer                                   :: idum
+      integer                                   :: counter
+      double precision                          :: ddum
+
+      integer, dimension(3)                     :: vert
+      integer                                   :: tag
+      integer                                   :: flag
+      integer                                   :: el
+
+      integer, dimension(:), pointer            :: UELDOFIND=>NULL()
+      integer                                   :: UnbElNode
+
+      double precision, dimension(3)            :: x
+      double precision, dimension(3)            :: u
+      double precision, dimension(3)            :: v
+      double precision, dimension(3,3)          :: base
+      double precision, dimension(3)            :: c
+      logical                                   :: IsTag
+      
+
+! INITIALISATION
+      MD%LOC%FNbData    = 0
+      MD%LOC%isFriction = .false.
+
+      UnbElNode = getVarNBELDOF(MD%LOC%ED, 'U1', err)
+      call getVarELDOFIND(MD%LOC%ED,'U1',UELDOFIND,err)
+
+      flag = 0
+      
+! ALLOCATIONS    
+! SUREVALUATION DU NOMBRE DE CONDITIONS
+      idum = MD%LOC%nbSurfEL*UnbElNode
+      allocate(MD%LOC%FrictionData(idum), stat=err)
+      if(err==0) allocate(MD%LOC%FrictionDOF(idum), stat=err)
+      if(err /= 0)then 
+         err = MEMORY_ERR()
+         call WriteErrMessage(err,  'FrictionInitialize')
+         return
+      endif
+
+! CALCUL DU NOMBRE DE CONDITIONS DE FRICTION
+      do i = 1 , MD%LOC%nbSurfEL
+         vert(1:3) = MD%LOC%SurfElTag(1:3,i)
+         el        = MD%LOC%SurfElTag(4,i)
+         tag       = MD%LOC%SurfElTag(5,i)
+         
+! BARYCENTRE DE LA FACE
+         x = MD%LOC%coord(:,vert(1))
+     &     + MD%LOC%coord(:,vert(2))
+     &     + MD%LOC%coord(:,vert(3))
+         x = x/3.0d0
+
+! CONDITION DE FRICTION         
+         call FrictionCondition(tag,x,0.0d0,base,c(1),c(2),c(3),flag)
+         
+         if(flag > 0)then
+            do j = 1, UnbElNode 
+               k = MD%LOC%connect(UELDOFIND(j),el)
+               x = MD%LOC%coord(:,k)
+               
+               IsTag = .false.
+               n     = 0
+               
+               do while(n < MD%LOC%nbNodeTag(k) .and. (.not. IsTag))
+                  n      = n + 1
+                  IsTag = (tag == MD%LOC%nodeTag(n,k))
+               enddo
+
+               if(IsTag)then
+                  MD%LOC%FNbData                  = MD%LOC%FNbData + 1
+                  MD%LOC%FrictionData(MD%LOC%FNbData) = i
+                  MD%LOC%FrictionDOF(MD%LOC%FNbData)  = j
+               endif
+            enddo
+         endif
+      enddo
+      MD%LOC%isFriction = (MD%LOC%FNbData > 0) 
+
+      err = OK()
+      return
+      end subroutine FrictionInitialize
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine getMeshFrictionData(MD, FrictionData, err)
+      implicit none 
+! ARGUMENTS
+      type(MeshData), intent(in)                   :: MD
+      integer, dimension(:), pointer, intent(out)  :: FrictionData
+      integer, intent(out)                         :: err 
+      
+!VERIFICATION
+      if(.not. MD%LOC%INITIALIZED)then
+         nullify(FrictionData)
+         err = FAILURE()
+         call WriteErrMessage(err, 'getMeshFrictionData')
+         return 
+      endif
+
+! PASSAGE DU TABLEAU PAR REFERENCE
+      FrictionData => MD%LOC%FrictionData
+
+      err = OK()
+      return
+      end subroutine getMeshFrictionData  
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine getMeshFrictionDOF(MD, FrictionDOF, err)
+      implicit none 
+! ARGUMENTS
+      type(MeshData), intent(in)                :: MD
+      integer,dimension(:),pointer,intent(out)  :: FrictionDOF
+      integer, intent(out)                      :: err 
+      
+!VERIFICATION
+      if(.not. MD%LOC%INITIALIZED)then
+         nullify(FrictionDOF)
+         err = FAILURE()
+         call WriteErrMessage(err, 'getMeshFrictionTag')
+         return 
+      endif
+
+! PASSAGE DU TABLEAU PAR REFERENCE
+      FrictionDOF => MD%LOC%FrictionDOF
+
+      err = OK()
+      return
+      end subroutine getMeshFrictionDOF 
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      integer function getMeshFrictionNbData(MD, err)
+      implicit none 
+! ARGUMENTS
+      type(MeshData), intent(in)                :: MD
+      integer, intent(out)                      :: err       
+      
+      getMeshFrictionNbData = MD%LOC%FNbData
+      return 
+      end function getMeshFrictionNbData
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      logical function isFriction(MD)
+      implicit none 
+! ARGUMENT
+      type(MeshData), intent(in)                :: MD
+
+      isFriction = MD%LOC%isFriction
+      return
+      end function isFriction
 !======================================================================!
 !                                                                      !
 !======================================================================!
@@ -6584,6 +6819,33 @@
       err = OK()
       return
       end subroutine getMeshElNumbr
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine getMeshVarElNumbr(MD, e, var, elNumbr, err)
+      implicit none 
+! ARGUMENT(S)     
+      type(MeshData), intent(in)                :: MD
+      integer, intent(in)                       :: e
+      character(len=*), intent(in)              :: var
+      integer, dimension(:), intent(inout)      :: elNumbr
+      integer, intent(out)                      :: err
+
+!VERIFICATION
+      if(.not. MD%INITIALIZED)then
+         elNumbr = 0
+
+         err = FAILURE()
+         call WriteErrMessage(err, 'getMeshElNumbr')
+         return 
+      endif
+
+! CORPS DE LA FONCTION 
+      call getVirtMeshVarElNumbr(MD%LOC, e, var, elNumbr, err)
+
+      err = OK()
+      return
+      end subroutine getMeshVarElNumbr 
 !======================================================================!
 !                                                                      !
 !======================================================================!

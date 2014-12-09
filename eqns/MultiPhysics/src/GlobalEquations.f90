@@ -2552,7 +2552,381 @@
 
       err = OK()
       return
-      end subroutine DirCndAssembly      
+      end subroutine DirCndAssembly   
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine FrictionAssembly
+     &  (
+     &  SD, FD, TR, time, SOL, buildMat, PERM, AMat, PMat, RHS, err
+     &  )
+      implicit none 
+! ARGUMENT(S)
+      type(SharedData), intent(inout)              :: SD
+      type(FluidDynData), intent(inout)            :: FD
+      type(TransportData), intent(inout)           :: TR
+      double precision, intent(in)                 :: time
+      double precision, dimension(:), intent(in)   :: SOL
+      logical, intent(in)                          :: buildMat
+      integer, dimension(:), intent(in)            :: PERM
+      type(Matrix), intent(inout)                  :: AMat
+      type(Matrix), intent(inout)                  :: PMat      
+      double precision, dimension(:), intent(inout):: RHS
+      integer, intent(out)                         :: err
+
+! VARIABLES
+      integer                                   :: i            = 0
+      integer                                   :: j            = 0
+      integer                                   :: k            = 0
+      integer                                   :: n            = 0
+      integer                                   :: m            = 0
+      integer                                   :: idum
+      integer                                   :: numi         = 0
+      integer                                   :: numj         = 0
+      integer                                   :: pnumi        = 0
+      integer                                   :: pnumj        = 0
+      
+      integer, dimension(5)                     :: FData       = 0
+      
+      integer, dimension(16)                    :: U1ElNumbr     
+      integer, dimension(16)                    :: U2ElNumbr     
+      integer, dimension(16)                    :: U3ElNumbr    
+      
+      integer                                   :: FnbData
+      integer,dimension(:),pointer              :: FrictionData =>NULL()
+      integer,dimension(:),pointer              :: FrictionDOF  =>NULL()
+      
+      type(NodalInterp)                         :: FNI
+      type(NodalInterp)                         :: UNI
+      
+      
+      double precision, dimension(:,:), pointer :: PhiU        => NULL()
+      double precision, dimension(:), pointer   :: PhiUPhiU    => NULL()
+      integer, dimension(:,:), pointer          :: SurfElTag   => NULL()
+      double precision, dimension(:,:), pointer :: Coord       => NULL()
+      double precision, dimension(:,:), pointer :: Quad2D3D    => NULL()
+      double precision, dimension(3,3)          :: triaVert
+      double precision, dimension(3,4)          :: tetraVert
+      double precision                          :: AreaJac
+      integer                                   :: AMatDim     = 0
+
+      integer                                   :: flag
+      integer                                   :: tag
+      integer                                   :: e
+      integer                                   :: elTag
+      integer                                   :: nbPhiU
+      double precision, dimension(3,3)          :: base
+      double precision, dimension(3)            :: x
+      double precision                          :: invAlpha
+      double precision                          :: beta
+      double precision                          :: gamma
+      double precision                          :: Friction
+      character(len=16)                         :: FPhiType
+      character(len=16)                         :: UPhiType
+      character(len=2)                          :: var
+
+
+! CE N'EST PAS SUPER SEXY, MAIS C'EST LA MEILLEURE IDEE QUE J'AI POUR 
+! LE MOMENT.
+
+! AJOUT DES TERMES LIES AUX MULTIPLICATEURS DE LAGRANGE DANS LA MATRICE 
+! GLOBALE.
+
+! RECCUPERATION DE DONNEES DU MAILLAGE
+!       nbUnknown  = getMeshVarNbUnknown(SD%MD,'',err)
+      AMatDim = getColDim(AMat)
+
+      FnbData = getMeshFrictionNbData(SD%MD, err)
+
+      call getMeshCoord(SD%MD, Coord, err)
+      call getMeshSurfElTag(SD%MD, SurfElTag, err)
+      
+      call getMeshFrictionData(SD%MD, FrictionData, err)
+      call getMeshFrictionDOF(SD%MD, FrictionDOF, err)
+      
+      allocate(Quad2D3D(3,SD%nbQuad2D), stat=err)
+      
+      UPhiType = getNIType(FD%UNI)
+      call newNI(UNI, Quad2D3D, SD%nbQuad2D, UPhiType, err)
+      nbPhiU = getNbNi(UNI)
+      
+      if(getVarDOF(SD%ED,'F1',err)>0)then
+         FPhiType = getNIType(TR%FNI)    
+         call newNI(FNI, Quad2D3D, SD%nbQuad2D, FPhiType, err)
+      endif
+      
+      if(err == 0) allocate(PhiUPhiU(nbPhiU), stat=err)
+      if(err/=0)then
+         err = MEMORY_ERR()
+         call WriteErrMessage(err, 'DebitAssembly')
+         return
+      endif
+      
+! ASSEMBLAGE
+      do n = 1, FnbData
+         FData = SurfElTag(1:5,FrictionData(n))
+         triaVert(:,1) = Coord(:,FData(1))
+         triaVert(:,2) = Coord(:,FData(2))
+         triaVert(:,3) = Coord(:,FData(3))
+         e    = FData(4)
+         tag  = FData(5)
+         m    = FrictionDOF(n)
+         
+! ON VA CHERCHER LES SOMMETS DE L'ELEMENT COURANT
+         call getMeshElVertex(SD%MD,e,SD%elVert,err)
+         call getMeshElNumbr(SD%MD,e,SD%elNumbr, err)
+         
+         call getMeshVarElNumbr(SD%MD,e,'U1',U1ElNumbr, err)
+         call getMeshVarElNumbr(SD%MD,e,'U2',U2ElNumbr, err)
+         call getMeshVarElNumbr(SD%MD,e,'U3',U3ElNumbr, err)
+         
+! PREPARATION DE L'INTEGRATION
+         tetraVert = SD%elVert(1:3,1:4)
+         AreaJac   = AreaJacobian(triaVert)
+         x         = (tetraVert(1:3,1) 
+     &             +  tetraVert(1:3,2)
+     &             +  tetraVert(1:3,3))/3.0d0
+
+! TRANSFERE DES POINTS DE GAUSS DU TRIANGLE DE REFERENCE DANS LE 
+! TETRAEDRE DE REFERENCE ET EVALUATION DES FONCTIONS TESTS EN CES 
+! POINTS.
+         call coord2DCoord3D
+     &   (
+     &   SD%Quad2D, SD%nbQuad2D, triaVert, tetraVert, Quad2D3D, err
+     &   )
+
+! LA VITESSE
+         call evalNI(UNI, Quad2D3D, SD%nbQuad2D, err)
+         call getNI(UNI, PhiU, err)
+         
+! LA OU LES PSEUDO-CONCENTRATION(S)         
+         if(getVarDOF(SD%ED,'F1',err)>0)then
+            call evalNI(FNI, Quad2D3D, SD%nbQuad2D, err)
+! LES COEFFICIENTS
+            do i = 1, MAX(SD%nbFluid - 1,1)
+               var = 'F1'
+               if(i == 2) var = 'F2'
+
+               call getElVarCoef
+     &              (
+     &              SD%ED,var,SD%elNumbr,TR%SOLSTAR,TR%Fhat(:,i),err
+     &              )
+               call InterpNI(FNI, TR%Fhat(:,i),TR%FHatk(:,i),err)
+            enddo
+         endif
+  
+! PROPRIETES PHYSIQUES
+         ElTag = getMeshElTag(SD%MD,e,err)       
+         do i = 1, SD%nbFluid
+            call Density(SD%PD,SD%nbQuad2D,i,ElTag,FD%rhok(:,i),err)
+         enddo
+         
+         if(SD%nbFluid > 1)then
+            idum = SD%nbFluid - 1
+            call PseudoConcMerge(SD%nbQuad2D, TR%FHatk, idum, FD%rhok)
+         endif
+
+! AQCUISITION DES PARAMETRES DE LA CONTRAINTE
+         call FrictionCondition
+     &        (
+     &        tag, x, time, base, invAlpha, beta, gamma, flag
+     &        )
+         
+! INTEGRATION         
+         PhiUPhiU = 0.0d0
+         do k = 1, SD%nbQuad2D
+            PhiUPhiU(1:nbPhiU) = PhiUPhiU(1:nbPhiU)
+     &                         + PhiU(m,k)*PhiU(1:nbPhiU,k)
+     &                         * SD%Weight2D(k)*FD%rhok(k,1)
+         enddo
+         PhiUPhiU(1:nbPhiU) = PhiUPhiU(1:nbPhiU)*AreaJac   
+         
+! IMPOSITION DES CONDITIONS DE FRICTION         
+! COMPOSANTE U
+         numj = U1ElNumbr(m)
+         if(numj <= AMatDim)then
+            pnumj = PERM(numj)
+            
+! FONCTIONS TESTS DE U1            
+            do i = 1, nbPhiU
+               numi = U1ElNumbr(i)
+               if(numi <= AMatDim)then 
+                  pnumi = PERM(numi)
+
+                  friction = (invAlpha*base(1,1)*base(1,1)
+     &                     +  beta    *base(2,1)*base(2,1)
+     &                     +  gamma   *base(3,1)*base(3,1))*PhiUPhiU(i)
+                  
+! AJOUT A LA MATRICE
+                  if(buildMat)then
+                     call addMat(AMat, pnumi, pnumj, friction, err)
+                     if(err /= OK()) stop
+                  endif 
+                  RHS(pnumi) = RHS(pnumi) - SOL(numj)*friction
+               endif
+               
+! FONCTIONS TESTS DE U2               
+               numi = U2ElNumbr(i)
+               if(numi <= AMatDim)then 
+                  pnumi = PERM(numi)
+
+                  friction = (invAlpha*base(1,1)*base(1,2)
+     &                     +  beta    *base(2,1)*base(2,2)
+     &                     +  gamma   *base(3,1)*base(3,2))*PhiUPhiU(i)
+! AJOUT A LA MATRICE
+                  if(buildMat)then
+                     call addMat(AMat, pnumi, pnumj, friction, err)
+                     if(err /= OK()) stop
+                  endif 
+                  RHS(pnumi) = RHS(pnumi) - SOL(numj)*friction
+               endif
+               
+! FONCTIONS TESTS DE U3               
+               numi = U3ElNumbr(i)
+               if(numi <= AMatDim)then 
+                  pnumi = PERM(numi)
+
+                  friction = (invAlpha*base(1,1)*base(1,3)
+     &                     +  beta    *base(2,1)*base(2,3)
+     &                     +  gamma   *base(3,1)*base(3,3))*PhiUPhiU(i)
+! AJOUT A LA MATRICE
+                  if(buildMat)then
+                     call addMat(AMat, pnumi, pnumj, friction, err)
+                     if(err /= OK()) stop
+                  endif 
+                  RHS(pnumi) = RHS(pnumi) - SOL(numj)*friction
+               endif
+            enddo
+         endif
+ 
+! COMPOSANTE V
+         numj = U2ElNumbr(m)
+         if(numj <= AMatDim)then
+            pnumj = PERM(numj)
+            
+! FONCTIONS TESTS DE U1            
+            do i = 1, nbPhiU
+               numi = U1ElNumbr(i)
+               if(numi <= AMatDim)then 
+                  pnumi = PERM(numi)
+
+                  friction = (invAlpha*base(1,2)*base(1,1)
+     &                     +  beta    *base(2,2)*base(2,1)
+     &                     +  gamma   *base(3,2)*base(3,1))*PhiUPhiU(i)
+! AJOUT A LA MATRICE
+                  if(buildMat)then
+                     call addMat(AMat, pnumi, pnumj, friction, err)
+                     if(err /= OK()) stop
+                  endif 
+                  RHS(pnumi) = RHS(pnumi) - SOL(numj)*friction
+               endif
+               
+! FONCTIONS TESTS DE U2               
+               numi = U2ElNumbr(i)
+               if(numi <= AMatDim)then 
+                  pnumi = PERM(numi)
+
+                  friction = (invAlpha*base(1,2)*base(1,2)
+     &                     +  beta    *base(2,2)*base(2,2)
+     &                     +  gamma   *base(3,2)*base(3,2))*PhiUPhiU(i)
+! AJOUT A LA MATRICE
+                  if(buildMat)then
+                     call addMat(AMat, pnumi, pnumj, friction, err)
+                     if(err /= OK()) stop
+                  endif 
+                  RHS(pnumi) = RHS(pnumi) - SOL(numj)*friction
+               endif
+               
+! FONCTIONS TESTS DE U3               
+               numi = U3ElNumbr(i)
+               if(numi <= AMatDim)then 
+                  pnumi = PERM(numi)
+
+                  friction = (invAlpha*base(1,2)*base(1,3)
+     &                     +  beta    *base(2,2)*base(2,3)
+     &                     +  gamma   *base(3,2)*base(3,3))*PhiUPhiU(i)
+! AJOUT A LA MATRICE
+                  if(buildMat)then
+                     call addMat(AMat, pnumi, pnumj, friction, err)
+                     if(err /= OK()) stop
+                  endif 
+                  RHS(pnumi) = RHS(pnumi) - SOL(numj)*friction
+               endif
+            enddo
+         endif
+
+! COMPOSANTE W
+         numj = U3ElNumbr(m)
+         if(numj <= AMatDim)then
+            pnumj = PERM(numj)
+            
+! FONCTIONS TESTS DE U1            
+            do i = 1, nbPhiU
+               numi = U1ElNumbr(i)
+               if(numi <= AMatDim)then 
+                  pnumi = PERM(numi)
+
+                  friction = (invAlpha*base(1,3)*base(1,1)
+     &                     +  beta    *base(2,3)*base(2,1)
+     &                     +  gamma   *base(3,3)*base(3,1))*PhiUPhiU(i)
+! AJOUT A LA MATRICE
+                  if(buildMat)then
+                     call addMat(AMat, pnumi, pnumj, friction, err)
+                     if(err /= OK()) stop
+                  endif 
+                  RHS(pnumi) = RHS(pnumi) - SOL(numj)*friction
+               endif
+               
+! FONCTIONS TESTS DE U2               
+               numi = U2ElNumbr(i)
+               if(numi <= AMatDim)then 
+                  pnumi = PERM(numi)
+
+                  friction = (invAlpha*base(1,3)*base(1,2)
+     &                     +  beta    *base(2,3)*base(2,2)
+     &                     +  gamma   *base(3,3)*base(3,2))*PhiUPhiU(i)
+! AJOUT A LA MATRICE
+                  if(buildMat)then
+                     call addMat(AMat, pnumi, pnumj, friction, err)
+                     if(err /= OK()) stop
+                  endif 
+                  RHS(pnumi) = RHS(pnumi) - SOL(numj)*friction
+               endif
+               
+! FONCTIONS TESTS DE U3               
+               numi = U3ElNumbr(i)
+               if(numi <= AMatDim)then 
+                  pnumi = PERM(numi)
+
+                  friction = (invAlpha*base(1,3)*base(1,3)
+     &                     +  beta    *base(2,3)*base(2,3)
+     &                     +  gamma   *base(3,3)*base(3,3))*PhiUPhiU(i)
+! AJOUT A LA MATRICE
+                  if(buildMat)then
+                     call addMat(AMat, pnumi, pnumj, friction, err)
+                     if(err /= OK()) stop
+                  endif 
+                  RHS(pnumi) = RHS(pnumi) - SOL(numj)*friction
+               endif
+            enddo
+         endif
+      enddo 
+      
+      nullify(FrictionData)
+      nullify(FrictionDOF)
+      
+      deallocate(Quad2D3D)
+      nullify(Quad2D3D)
+
+      deallocate(PhiUPhiU)
+      nullify(PhiUPhiU)
+      
+      call delNI(UNI,err)
+      if(getVarDOF(SD%ED,'F1',err)>0) call delNI(FNI,err)
+      
+      err = OK()
+      return
+      end subroutine FrictionAssembly
 !======================================================================!
 !                                                                      !
 !======================================================================!
@@ -3866,6 +4240,15 @@
          call DirCndAssembly
      &   (
      &   MP%SD, time, SOL, buildMat, PERM, AMat, PMat, RHS, err
+     &   )
+      endif
+      
+! CONTRAITES DE FRICTION
+      if(isFriction(MP%SD%MD))then
+         call FrictionAssembly
+     &   (
+     &   MP%SD, MP%FD, MP%TR, time, SOL, buildMat, PERM, AMat, PMat, 
+     &   RHS, err
      &   )
       endif
 
