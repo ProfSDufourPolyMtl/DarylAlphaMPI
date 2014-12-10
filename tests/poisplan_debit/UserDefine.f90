@@ -323,6 +323,69 @@
 !======================================================================!
 !                                                                      !
 !======================================================================!
+      subroutine FrictionCondition
+     &  (
+     &  tag, x, t, base, inv_alpha, beta, gamma, flag
+     &  )
+      implicit none 
+! ARGUMENT(S)
+      integer                                   :: tag
+      double precision, dimension(3)            :: x
+      double precision                          :: t
+      double precision, dimension(3,3)          :: base
+      double precision                          :: inv_alpha
+      double precision                          :: beta
+      double precision                          :: gamma
+      integer                                   :: flag
+
+! LES CONDITIONS DE FRICTION SONT DES CONTRAINTES DE LA FORME :
+!  2 MU GAMMA(U)*N + 1/ALPHA U = 0 DANS LA DIRECTION NORMALE.
+!  2 MU GAMMA(U)*N +    BETA U = 0 DANS LE PLAN TANGENT A LA NORMALE.
+!  
+!  BASE  =  BASE ORTHONORMALE A LA SURFACE AU POINT X ET AU TEMPS T
+!        = [N, S, T] OU N EST LA NORMALE ET S, T DES VECTEURS 
+!                    ENGENDRANT LE PLAN TANGENT. (VECTEURS COLONNES EVIDEMMENT) 
+!                    
+! 
+!  ALPHA =  COEFFICIENT DE PENETRATION (DIRECTION N)
+!     INV_ALPHA -> INFINI => NON PENETRATION   (UTILISER DES DIRICHLET OU 
+!                                               DES CONDITIONS DIRECTIONNELLES)
+!     INV_ALPHA -> 0      => PENETRATION LIBRE (LAISSER LIBRE) 
+!     
+!  BETA  = COEFFICIENT DE FRICTION (DIRECTION S)
+!     BETA -> 0      => CONDITION LIBRE (GLISSEMENT)(NE PA METTRE DE FRICTION)
+!     BETA -> INFINI => CONDITION DE NON GLISSEMENT (UTILISER DIRICHLET)
+!
+!  GAMMA  = COEFFICIENT DE FRICTION (DIRECTION T)
+!     GAMMA -> 0      => CONDITION LIBRE (GLISSEMENT)(NE PA METTRE DE FRICTION)
+!     GAMMA -> INFINI => CONDITION DE NON GLISSEMENT (UTILISER DIRICHLET)
+! 
+!     REMARQUE : LES CONDITIONS INV_ALPHA = 0, BETA = 0 ET GAMMA = 0 
+!                SONT ACCEPTEES. DANS CE CAS, LE CODE N'ASSEMBLE PAS LES 
+!                PARTIES LIEES. 
+!                
+!     ATTENTION : AUCUNE GESTION DU TYPE INV_ALPHA = 0, BETA = 0 ET 
+!                 GAMMA = 0 SIMULTANEMENT N'EST FAITE. ILS VOUS 
+!                 INCOMBENT DE SAVOIR CE QUE VOUS FAITES.
+!  
+!  FLAG              = 0 PAS DE FRICTION
+!  FLAG              = 1 FRICTION
+!  
+      
+! INITIALISATION DES FLAGS
+      flag      = 0
+      
+      inv_alpha = 0.0d0
+      beta      = 0.0d0
+      gamma     = 0.0d0
+      
+      base      = 0.0d0
+      
+      return
+      end subroutine FrictionCondition 
+!======================================================================!
+!                                                                      !
+!======================================================================!
       subroutine StokesExtForce(N, x, t, ExtForce)
       implicit none 
 ! ARGUMENT(S)

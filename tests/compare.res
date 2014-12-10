@@ -47,7 +47,7 @@ La distance entre les iter_2 est 0.00894336544587.
 
 Problem test : ampere
 La distance entre les iter_00 est 2.12537158752e-18.
-La distance entre les iter_01 est 2.20241337253e-07.
+La distance entre les iter_01 est 2.01779287492e-07.
 
 Problem test : ampere_current
 La distance entre les iter_00 est 0.0.
@@ -55,7 +55,7 @@ La distance entre les iter_01 est 0.000517987788313.
 
 Problem test : hartmann
 La distance entre les iter_00 est 1.94368314777e-15.
-La distance entre les iter_01 est 0.132237536045.
+La distance entre les iter_01 est 0.132219108974.
 
 Problem test : laplace
 La distance entre les iter_0 est 1.57009245868e-16.
