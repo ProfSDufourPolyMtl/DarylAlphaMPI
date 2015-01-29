@@ -5808,6 +5808,10 @@ CONTRAITES DE COURRANTS
       
       call delNI(PsiNI,err)
 
+! CETTE BARRIERE PERMET DE S'ASSURER DE L'IMPRESSION DU FICHIER SI CA 
+! NE CONVERGE PAS
+      call MPI_BARRIER(MPI_COMM_WORLD,err)
+      
       err = OK()
       return 
       end subroutine WriteSolution      
@@ -6052,7 +6056,7 @@ CONTRAITES DE COURRANTS
          call WriteErrMessage(err,from, message)
          return
       endif  
- 
+
 ! ON VERIFIE S'IL Y EN A UNE FOURINE DAN UN FICHIER ET ON ECRASE 
       call ReadSolution
      &  (
@@ -6323,7 +6327,8 @@ CONTRAITES DE COURRANTS
       subroutine DGElSolveur
      &           (
      &            MP, e, time, SOL, dSOLdt, SOLCj, RENUM,  
-     &            ResNRMP, dSOLNRMP, SOLNRMP, dSOLNRMINF, P, err
+     &            ResNRMP, dSOLNRMP, SOLNRMP, dSOLNRMINF, P, ShareDDL,
+     &            err
      &           ) 
       implicit none
 ! ARGUMENTS 
@@ -6339,6 +6344,7 @@ CONTRAITES DE COURRANTS
       double precision, intent(inout)                  :: SOLNRMP 
       double precision, intent(inout)                  :: dSOLNRMINF 
       double precision, intent(in)                     :: P 
+      double precision, dimension(:), intent(in)       :: ShareDDL  
       integer, intent(inout)                           :: err 
 
 ! VARIABLES
@@ -6721,12 +6727,21 @@ CONTRAITES DE COURRANTS
                     SD%FaceIW(50,idum) = flag
                   endif
                 endif
+
                 if(flag ==0)then 
-
                   ind = SD%FaceIW(idum,n)
-                  SD%FaceDDLNeighbor(idum,n) = SOL(ind)
-
+                  if(ind>0)then
+                    SD%FaceDDLNeighbor(idum,n) = SOL(ind)
+                  elseif(ind<0)then
+                    ind = abs(ind)
+                    SD%FaceDDLNeighbor(idum,n) = ShareDDL(ind) 
+                  else
+                    err = INVALID_ARG_ERR()
+                    call WriteErrMessage(err,  'DGElSolveur')
+                    return 
+                  endif
                 endif
+
               enddo
 
               if(i==1)then
@@ -6994,5 +7009,375 @@ CONTRAITES DE COURRANTS
       end subroutine L2Projection
 !======================================================================!
 !                                                                      !
-!======================================================================!      
+!======================================================================! 
+      subroutine computeError(MP, DSEND_BUF, DRECV_BUF, SOL, err)
+  ! ARGUMENTS
+      type(MultiPhysicsData) , intent(inout)          :: MP
+      double precision, dimension(:), intent(inout)   :: DSEND_BUF
+      double precision, dimension(:), intent(inout)   :: DRECV_BUF 
+      double precision, dimension(:), intent(in)      :: SOL 
+      integer, intent(inout)                          :: err 
+
+  ! CETTE FONCTION CALCUL LA NORME DES ERREURS COMMISES SUR U, T, F, 
+  ! Tau ET d. ELLES SONT TOUTES CALCULEES A PARTIR DE LA NORME L2. PAR 
+  ! CONTRE, LA NORME H1 EST DISPONIBLE POUR U ET T SEULEMENT SI ELLE EST 
+  ! ACTIVEE.
+
+  ! VARIABLES
+      logical                                       :: normU
+      logical                                       :: normH1U
+      logical                                       :: normH1T
+      integer                                       :: i 
+      integer                                       :: j 
+      integer                                       :: k 
+      integer                                       :: n 
+      integer                                       :: e 
+      integer                                       :: nbElement
+      integer                                       :: rank 
+      integer                                       :: nbProc 
+      integer                                       :: idum 
+      double precision, dimension(3)                :: NormErrU
+      double precision                              :: NormErrT 
+      double precision                              :: NormErrF
+      double precision                              :: NormErrP
+      double precision                              :: jac
+      double precision, dimension(3)                :: USOL
+      double precision, dimension(3,3)              :: GradUSOL
+      double precision, dimension(3,3)              :: GammaUSOL 
+      double precision                              :: TSOL 
+      double precision, dimension(3)                :: GradTSOL
+      double precision                              :: FSOL 
+      double precision                              :: UDivFSOL
+      double precision                              :: PSOL 
+      double precision, dimension(:,:), pointer   :: elCoord => NULL()
+      double precision                              :: time
+
+      time = 1.0d0
+  ! ACQUISITION DES DONNEES
+      nbElement = getMeshNbElement(MP%SD%MD, err)
+      normU   = .true.
+      normH1U = .true.
+      normH1T = .false.
+! ACQUISITION DU RANG DU PROCESSUS ET DU NOMBRE DE PROCESSEUR 
+      call MPI_Comm_Rank(MPI_COMM_WORLD, rank, err)
+      call MPI_COMM_SIZE(MPI_COMM_WORLD, nbProc, err)
+  ! INITIALISATION
+      call DZEROS(3, NormErrU)
+      NormErrT = 0.0d0 
+      NormErrF = 0.0d0
+      NormErrP = 0.0d0
+      do e = 1, nbElement 
+
+  ! ON VA CHERCHER LA NUMEROTATION LOCALE
+        call getMeshElNumbr(MP%SD%MD,e,MP%SD%elNumbr, err)
+        call getMeshElVertex(MP%SD%MD,e,MP%SD%elVert,err)
+        call getMeshElVertInd(MP%SD%MD,e,MP%SD%elVertInd,err)
+        call getElCoord(MP%SD%ED,elCoord,err)
+
+  ! EVALUATION DES POINTS DE GAUSS SUR L'ELEMENT COURANT
+        call coord2CoordK
+     &   ( 
+     &   MP%SD%Quad3D, MP%SD%nbQuad3D, MP%SD%elVert, MP%SD%Quad3DK, err
+     &   )
+
+  ! LA MATRICE DE TRANSFORMATION DES DERIVEES
+        call BkMat(MP%SD%elVert, MP%SD%Bk, jac, err)
+
+  ! POUR L'INTEGRATION NUMERIQUE
+        MP%SD%absJac3D = abs(jac)
+
+  ! POUR LE CHAMP DE VITESSE
+
+        if(getVarDOF(MP%SD%ED, 'U1', err)>0 .and. normU)then
+          MP%FD%nbPhiU = getNbNI(MP%FD%UNI)
+
+  ! LES COEFFICIENTS 
+          i = 1
+          j = MP%FD%nbPhiU
+          call getElVarCoef
+     &     (
+     &     MP%SD%ED,'U1',MP%SD%elNumbr,SOL,MP%FD%U(i:j),err
+     &     )
+
+          i =   MP%FD%nbPhiU + 1
+          j = 2*MP%FD%nbPhiU
+          call getElVarCoef
+     &     (
+     &     MP%SD%ED,'U2',MP%SD%elNumbr,SOL,MP%FD%U(i:j),err
+     &     )
+
+          i = 2*MP%FD%nbPhiU + 1
+          j = 3*MP%FD%nbPhiU
+          call getElVarCoef
+     &     (
+     &     MP%SD%ED,'U3',MP%SD%elNumbr,SOL,MP%FD%U(i:j),err
+     &     )
+
+  ! TRANSFORMATION DES INTERPOLANTS
+          call evalBkNIGrad(MP%FD%UNI, MP%SD%Bk, err)
+
+  ! INTERPOLATION DE U EN TOUT POINT DE GAUSS
+          call VectInterpNI(MP%FD%UNI, MP%FD%U, MP%FD%Uk, err)
+
+  ! INTERPOLATION DE GRADU EN TOUT POINT DE GAUSS
+          call VectInterpBkNIGrad(MP%FD%UNI,MP%FD%U,MP%FD%GradUk,err)
+
+          do k = 1, MP%SD%nbQuad3D
+            USOL(1) = 0.0d0!exp(MP%SD%Quad3DK(2,k))!*(2.0d0-MP%SD%Quad3DK(2,k))
+            USOL(2) = 0.0d0
+            USOL(3) = exp(MP%SD%Quad3DK(1,k))!
+            GradUSOL(1,1) = 0.0d0
+            GradUSOL(1,2) = 0.0d0!exp(MP%SD%Quad3DK(2,k))!(2.0d0-2.0d0*MP%SD%Quad3DK(2,k))
+            GradUSOL(1,3) = 0.0d0
+            GradUSOL(2,1) = 0.0d0
+            GradUSOL(2,2) = 0.0d0
+            GradUSOL(2,3) = 0.0d0
+            GradUSOL(3,1) = exp(MP%SD%Quad3DK(1,k))
+            GradUSOL(3,2) = 0.0d0
+            GradUSOL(3,3) = 0.0d0
+            normErrU(1) = normErrU(1) + 
+     &         (MP%FD%Uk(1,k)-
+     &         USOL(1))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+             normErrU(2) = normErrU(2) + 
+     &         (MP%FD%Uk(2,k)-
+     &      USOL(2))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D 
+             normErrU(3) = normErrU(3) + 
+     &         (MP%FD%Uk(3,k)-
+     &      USOL(3))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+            if(normH1U)then
+              NormErrU(1) = NormErrU(1) +
+     &                      (
+     &                      (MP%FD%GradUk(1,1,k)-
+     &                      GradUSOL(1,1))**2.0D0 +
+     &                      (MP%FD%GradUk(1,2,k)-
+     &                      GradUSOL(1,2))**2.0D0 +
+     &                      (MP%FD%GradUk(1,3,k)-
+     &                      GradUSOL(1,3))**2.0D0
+     &                      )*MP%SD%weight3D(k)*MP%SD%absJac3D 
+
+              NormErrU(2) = NormErrU(2) +
+     &                      (
+     &                      (MP%FD%GradUk(2,1,k)-
+     &                      GradUSOL(2,1))**2.0D0 +
+     &                      (MP%FD%GradUk(2,2,k)-
+     &                      GradUSOL(2,2))**2.0D0 +
+     &                      (MP%FD%GradUk(2,3,k)-
+     &                      GradUSOL(2,3))**2.0D0 
+     &                      )*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+              NormErrU(3) = NormErrU(3) +
+     &                      (
+     &                      (MP%FD%GradUk(3,1,k)-
+     &                      GradUSOL(3,1))**2.0D0 +
+     &                      (MP%FD%GradUk(3,2,k)-
+     &                      GradUSOL(3,2))**2.0D0 +
+     &                      (MP%FD%GradUk(3,3,k)-
+     &                      GradUSOL(3,3))**2.0D0 
+     &                      )*MP%SD%weight3D(k)*MP%SD%absJac3D
+            endif
+          enddo
+
+        endif
+  ! POUR LA PRESSION 
+        if(getVarDOF(MP%SD%ED,'P',err)>0)then
+          MP%FD%nbPhiP = getNbNI(MP%FD%PNI)
+  ! LES COEFFICIENTS 
+          call getElVarCoef(MP%SD%ED,'P',MP%SD%elNumbr,SOL,MP%FD%P,err)
+
+  ! TRANSFORMATION DES INTERPOLANTS
+          call evalBkNIGrad(MP%FD%PNI, MP%SD%Bk, err)
+
+  ! INTERPOLATION 
+          call InterpNI(MP%FD%PNI, MP%FD%P, MP%FD%GradPk(:,1), err)
+
+          do k = 1, MP%SD%nbQuad3D
+            PSOL = MP%SD%Quad3DK(3,k)**2.0d0!MP%SD%Quad3DK(1,k)**2.0d0
+
+            normErrP = normErrP + 
+     &              (MP%FD%GradPk(k,1)-PSOL)**2.0d0*
+     &              MP%SD%weight3D(k)*MP%SD%absJac3D 
+
+
+          enddo
+
+        endif
+
+  ! POUR LA TEMPERATURE 
+
+        if(getVarDOF(MP%SD%ED,'T',err)>0)then
+          MP%HT%nbPhiT = getNbNI(MP%HT%TNI)
+  ! LES COEFFICIENTS 
+          call getElVarCoef(MP%SD%ED,'T',MP%SD%elNumbr,SOL,MP%HT%T,err)
+
+  ! TRANSFORMATION DES INTERPOLANTS
+          call evalBkNIGrad(MP%HT%TNI, MP%SD%Bk, err)
+
+  ! INTERPOLATION DE LA TEMPERATURE
+          call InterpNI(MP%HT%TNI, MP%HT%T, MP%HT%Tk, err)
+
+  ! INTERPOLATION DU GRADIENT DE TEMPERATURE
+          call InterpBkNIGrad(MP%HT%TNI, MP%HT%T, MP%HT%GradTk, err)
+
+          do k = 1, MP%SD%nbQuad3D
+            TSOL = sin(MP%SD%Quad3DK(1,k)*CST_PI)* 
+     &             sin(MP%SD%Quad3DK(2,k)*CST_PI)*
+     &             sin(MP%SD%Quad3DK(3,k)*CST_PI)
+
+            GradTSOL(1) = CST_PI*cos(MP%SD%Quad3DK(1,k)*CST_PI)* 
+     &                    sin(MP%SD%Quad3DK(2,k)*CST_PI)*
+     &                    sin(MP%SD%Quad3DK(3,k)*CST_PI)
+            GradTSOL(2) = sin(MP%SD%Quad3DK(1,k)*CST_PI)* 
+     &                    CST_PI*cos(MP%SD%Quad3DK(2,k)*CST_PI)*
+     &                    sin(MP%SD%Quad3DK(3,k)*CST_PI)
+            GradTSOL(3) = sin(MP%SD%Quad3DK(1,k)*CST_PI)* 
+     &                    sin(MP%SD%Quad3DK(2,k)*CST_PI)*
+     &                    CST_PI*cos(MP%SD%Quad3DK(3,k)*CST_PI)
+
+            normErrT = normErrT + 
+     &              (MP%HT%Tk(k)-TSOL)**2.0d0*
+     &              MP%SD%weight3D(k)*MP%SD%absJac3D 
+
+            if(normH1T)then
+              normErrT = normErrT + 
+     &                  (
+     &                  (MP%HT%GradTk(1,k)-GradTSOL(1))**2.0d0 + 
+     &                  (MP%HT%GradTk(2,k)-GradTSOL(2))**2.0d0 +  
+     &                  (MP%HT%GradTk(3,k)-GradTSOL(3))**2.0d0 
+     &                  )*MP%SD%weight3D(k)*MP%SD%absJac3D
+            endif
+
+          enddo
+
+        endif
+
+! POUR LES EQUATIONS HYPERBOLIQUES 
+
+        if(getVarDOF(MP%SD%ED,'F1',err)>0)then
+          MP%TR%nbPhiF = getNbNI(MP%TR%FNI)
+  ! LES COEFFICIENTS 
+          call getElVarCoef
+     &         (
+     &          MP%SD%ED,'F1',MP%SD%elNumbr,SOL,MP%TR%F(:,1),err
+     &         )
+
+  ! TRANSFORMATION DES INTERPOLANTS
+          call evalBkNIGrad(MP%TR%FNI, MP%SD%Bk, err)
+
+  ! INTERPOLATION DE LA VARIABLE
+          call InterpNI(MP%TR%FNI, MP%TR%F(:,1), MP%TR%Fk(:,1), err)
+  
+  ! INTERPOLATION DU GRADIENT 
+          call InterpBkNIGrad
+     &         (
+     &          MP%TR%FNI, MP%TR%F(:,1), MP%TR%GradFk(:,:,1), err
+     &         )
+  ! ON DEMANDE LA VITESSE DE L'UTILISATEUR
+          call UserDefVar
+     &        (
+     &        'U1', MP%SD%nbQuad3D, MP%SD%Quad3DK, time, MP%FD%Uk(1,:)
+     &        )
+     
+          call UserDefVar
+     &        (
+     &        'U2', MP%SD%nbQuad3D, MP%SD%Quad3DK, time, MP%FD%Uk(2,:)
+     &        )
+     
+          call UserDefVar
+     &        (
+     &        'U3', MP%SD%nbQuad3D, MP%SD%Quad3DK, time, MP%FD%Uk(3,:)
+     &        )
+
+          do k = 1, MP%SD%nbQuad3D
+            FSOL = exp(MP%SD%Quad3DK(1,k) + 
+     &              MP%SD%Quad3DK(2,k) +
+     &              MP%SD%Quad3DK(3,k)+1.0d0)
+
+!             FSOL = exp(MP%SD%Quad3DK(1,k) + 
+!      &              MP%SD%Quad3DK(2,k) +
+!      &              MP%SD%Quad3DK(3,k))
+
+            UDivFSOL = (
+     &                  3.0d0*MP%SD%Quad3DK(1,k)**2.0d0 + 
+     &                  3.0d0*MP%SD%Quad3DK(2,k)**2.0d0 + 
+     &                  3.0d0*MP%SD%Quad3DK(3,k)**2.0d0 + 3.0d0
+     &                 )*exp(MP%SD%Quad3DK(1,k) + 
+     &              MP%SD%Quad3DK(2,k) +
+     &              MP%SD%Quad3DK(3,k) + 1.0d0)
+
+!             UDivFSOL = (
+!      &                  3.0d0*MP%SD%Quad3DK(1,k)**2.0d0 + 
+!      &                  3.0d0*MP%SD%Quad3DK(2,k)**2.0d0 + 
+!      &                  3.0d0*MP%SD%Quad3DK(3,k)**2.0d0
+!      &                 )*exp(MP%SD%Quad3DK(1,k) + 
+!      &              MP%SD%Quad3DK(2,k) +
+!      &              MP%SD%Quad3DK(3,k))
+
+            normErrF = normErrF + 
+     &              (MP%TR%Fk(k,1)-FSOL)**2.0d0*
+     &              MP%SD%weight3D(k)*MP%SD%absJac3D 
+
+            normErrF = normErrF + 
+     &              (
+     &               (MP%FD%Uk(1,k)*MP%TR%GradFk(1,k,1) + 
+     &                MP%FD%Uk(2,k)*MP%TR%GradFk(2,k,1) +
+     &                MP%FD%Uk(3,k)*MP%TR%GradFk(3,k,1)  
+     &               ) - UdivFSOL)**2.0d0*
+     &              MP%SD%weight3D(k)*MP%SD%absJac3D*
+     &              0.025d0 
+
+          enddo
+
+        endif
+
+      enddo
+
+! NORME 
+! CHAMP DE VITESSE 
+!       write(6,*) rank, normErrF
+      idum = nbProc+1
+      call DZEROS(idum, DSEND_BUF) 
+      DSEND_BUF(rank+1) = normErrU(1) 
+      call MPI_ALLREDUCE
+     &         (
+     &          DSEND_BUF, DRECV_BUF, idum, MPI_DOUBLE,  
+     &          MPI_SUM, MPI_COMM_WORLD, err
+     &         )
+      normErrU(1) = 0.0d0 
+      do i = 1, idum 
+        normErrU(1) = normErrU(1) + DRECV_BUF(i)
+      enddo 
+      normErrU(1) = sqrt(normErrU(1))
+
+! PRESSION
+      idum = nbProc+1
+      call DZEROS(idum, DSEND_BUF) 
+      DSEND_BUF(rank+1) = normErrP
+      call MPI_ALLREDUCE
+     &         (
+     &          DSEND_BUF, DRECV_BUF, idum, MPI_DOUBLE,  
+     &          MPI_SUM, MPI_COMM_WORLD, err
+     &         )
+      normErrP= 0.0d0 
+      do i = 1, idum 
+        normErrP= normErrP+ DRECV_BUF(i)
+      enddo 
+      normErrP= sqrt(normErrP)
+      if(rank==0)then
+        write(6,*) ''
+        write(6,*) 'NORME DES ERREURS'
+         write(6,*) 'NORM SUR U   : ', normErrU(1)
+         write(6,*) 'NORM SUR P   : ', normErrP
+         !write(6,*) 'NORME L2 SUR T   : ', normErrT
+  !        write(6,*) 'NORME H1 SUR T   : ', normErrT
+!         write(6,*) 'NORME L2 SUR F   : ', normErrF
+      endif 
+
+      nullify(elCoord)
+      err = ok()
+
+      end subroutine computeError
+!======================================================================!
+!                                                                      !
+!======================================================================! 
       end module GlobalEquationsMod

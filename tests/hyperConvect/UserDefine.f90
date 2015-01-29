@@ -34,14 +34,35 @@
 ! CORPS DE LA FONCTION
 
 ! ENTREE
-      if(tag == 6 .or. tag == 23 .or. tag == 27)then
+      if(tag == 1 .or. tag == 3 .or. tag==5)then
          select case(var)
          case('F1')
             ND   = exp(x(1)+x(2)+x(3))
             flag = 1
          end select
       endif 
+!       if(tag == 1)then
+!          select case(var)
+!          case('F1')
+!             ND   = 1.0d0!exp(x(1)+x(2)+x(3))
+!             flag = 1
+!          end select
+!       endif 
+!       if(tag == 3)then
+!          select case(var)
+!          case('F1')
+!             ND   = 0.0d0!exp(x(1)+x(2)+x(3))
+!             flag = 1
+!          end select
+!       endif 
 
+!       if(tag == 5)then
+!          select case(var)
+!          case('F1')
+!             ND   = 2.0d0!exp(x(1)+x(2)+x(3))
+!             flag = 1
+!          end select
+!       endif 
       return
       end subroutine NodalDirichlet
 !======================================================================!
@@ -78,6 +99,7 @@
       select case(var)
       case('F1')
          NIS = 0.0d0
+
       case default
          NIS = 0.0d0
       end select
@@ -360,6 +382,7 @@
       do i = 1, N
          ExtForce(i) = 3.0d0*(x(1,i)**2.0d0+x(2,i)**2.0d0+
      &                 x(3,i)**2.0d0)*exp(x(1,i)+x(2,i)+x(3,i))
+!          ExtForce(i) = 3.0d0*exp(x(1,i)+x(2,i)+x(3,i))
       enddo
 
 
@@ -470,12 +493,7 @@
       case('FD_GAMMA')
          PQParam = 1.0d0
          PQType  = 'CONSTANT'  
-
-! COEFFICIENT DE DILATATION THERMIQUE
-      case( 'FD_ALPHA')
-         PQParam = 1.0d0
-         PQType  = 'CONSTANT' 
-                  
+         
 ! CHALEUR SPECIFIQUE
       case('HT_CV')
          PQParam = 1.0d0
@@ -546,7 +564,7 @@
       implicit none
       integer, intent(out)                            :: err
 
-      getnbInflowTag = 1
+      getnbInflowTag = 3
 
       end function getnbInflowTag
 !======================================================================!
@@ -561,8 +579,10 @@
 ! VARIABLES
 ! ATTENTION : LE DERNIER INFLOW TAG EST TOUJOURS A -10, CA EVITE DE  
 !             FAIRE LA GESTION ENTRE VECTEUR ET SCALAIRE
-      inflowTag(1) = 6
-      inflowTag(2) = -10
+      inflowTag(1) = 1
+      inflowTag(2) = 3
+      inflowTag(3) = 5
+      inflowTag(4) = -10
  
       end subroutine getInflowTag
 !======================================================================!

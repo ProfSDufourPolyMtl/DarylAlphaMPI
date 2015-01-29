@@ -4,7 +4,7 @@
 !======================================================================!
 ! LES CONSTANTES                                                       !
 !======================================================================!      
-      double precision, parameter, private      :: UDeps = 0.1d0
+      double precision, parameter, private      :: UDeps = 0.2d0
 !======================================================================!
 ! LES INTERFACES (POLYMORPHISME)                                       !
 !======================================================================!
@@ -40,60 +40,34 @@
 ! ENTREE
       if(tag == 3 ) then
          select case(var)
-         case('U1')
-            if(x(2)>0.0d0)then
-            ND = 64.0d0*x(2)*(0.25-x(2))
-            endif
-            flag = 1
-
-         case('U2')
-            ND = 0.0d0
-            flag = 1
-
-         case('U3')
-            ND = 0.0d0
-            flag = 1
-
-         case('F1')
-            if(x(2) > UDeps) then
-               ND =  1.0d0
-            elseif(x(2) < -UDeps) then
+            case('U1')
+               if(x(2)>=0.0d0)then
+                  ND = 64.0d0*x(2)*(0.25-x(2))
+                  flag = 1
+               else 
+                  ND = -192.0d0*x(2)*(0.25+x(2))
+                  flag = 1
+               endif
+            case('U2')
                ND = 0.0d0
-            else
-               ND = 0.5d0*x(2)/UDeps + 0.5d0
-            endif
-            flag = 1
-         end select
-      endif 
-      
-! ENTREE
-      if(tag == 3 ) then
-         select case(var)
-         case('U1')
-            if(x(2)<=0.0d0)then
-            ND = -192.0d0*x(2)*(0.25+x(2))
-            endif
-            flag = 1
+               flag = 1
 
-         case('U2')
-            ND = 0.0d0
-            flag = 1
-
-         case('U3')
-            ND = 0.0d0
-            flag = 1
-
-         case('F1')
-            if(x(2) > UDeps) then
-               ND =  1.0d0
-            elseif(x(2) < -UDeps) then
+            case('U3')
                ND = 0.0d0
-            else
-               ND = 0.5d0*x(2)/UDeps + 0.5d0
-            endif
-            flag = 1
-         end select
+               flag = 1
+
+            case('F1')
+               if(x(2) > UDeps) then
+                  ND =  1.0d0
+               elseif(x(2) < -UDeps) then
+                  ND = 0.0d0
+               else
+                  ND = 0.5d0*x(2)/UDeps + 0.5d0
+               endif
+               flag = 1
+            end select
       endif 
+          
 
 ! SORTIE
       if(tag == 4)then
@@ -195,13 +169,13 @@
 ! CORPS DE LA FONCTION      
       select case(var)
       case('U1')
-         NIS = 1.0d-6!0.5D0*(64.0d0*x(2)*(0.25-x(2))-192.0d0*x(2)*(0.25+x(2)))
+         NIS = 0.5D0*(64.0d0*x(2)*(0.25-x(2))-192.0d0*x(2)*(0.25+x(2)))
          
       case('U2')
-         NIS = 0.0d0
+         NIS = 1.0d-6
          
       case('U3')
-         NIS = 0.0d0
+         NIS = 1.0d-6
          
       case('F1')
             if(x(2) > UDeps) then
@@ -608,7 +582,12 @@
       case('FD_GAMMA')
          PQParam = 1.0d0
          PQType  = 'CONSTANT'  
-         
+
+! COEFFICIENT DE DILATATION THERMIQUE
+      case( 'FD_ALPHA')
+         PQParam = 1.0d0
+         PQType  = 'CONSTANT' 
+                  
 ! CHALEUR SPECIFIQUE
       case('HT_CV')
          PQParam = 1.0d0

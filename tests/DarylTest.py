@@ -13,7 +13,7 @@ def CompileProblem(problem, equation):
 
 # Résolution
 def SolveProblem(problem):
-	command = 'cd ' + problem + '; ./bin/Daryl.py 4 ' + problem + '.data ' + problem + '.mesh'
+	command = 'cd ' + problem + '; ./bin/Daryl.py 8 ' + problem + '.data ' + problem + '.mesh'
 	os.system(command)
 
 # Comparaison
@@ -22,11 +22,10 @@ def CompareProblemSolution(problem, res):
 	solpath  = './' + problem +'/sol/'
 	
 	solution = os.listdir(refpath)
-	
-	for i in range(len(solution)):
+ 
+ 	for i in range(len(solution)):
 		basename = solution[i].split('.')[0]
 		ref = open(refpath+solution[i],'r')
-		
 		command = 'gunzip ' + solpath + basename + '.sol.gz'
 		os.system(command)
 		sol = open(solpath+basename+'.sol','r')
@@ -66,21 +65,21 @@ def CompareProblemSolution(problem, res):
 def DarylTestMain():
 
 	os.remove('compare.res')
-	NSProblem     = ['poisplan', 'poisplan_debit', 'poisplan_heat']
-	NSEquation    = ['problem' , 'problem'       , 'problem'      ]
+	NSProblem     = ['poisplan', 'poisplan_debit', 'stokesXMini', 'stokesXP2PP1', 'stokesYP1PP0', 'stokesZP2P1']#'poisplan_heat']
+	NSEquation    = ['problem' , 'problem'       , 'problem'    , 'problem'     , 'problem'     , 'problem'    ]
 	
-	HTProblem     = ['heat'   , 'heatUnstdDiff', 'heatConvect']#, 'boussNatConv']
-	HTEquation    = ['problem', 'problem'      , 'problem'    ]#, 'problem'     ]
+	HTProblem     = []#['heat'   , 'heatUnstdDiff', 'heatConvect']#, 'boussNatConv']
+	HTEquation    = []#['problem', 'problem'      , 'problem'    ]#, 'problem'     ]
 
-	TRProblem     = ['transport', 'hyperConvect', 'hyperMass', 'hyperUnstd']#, 'hyperConvectDG', 'hyperMassDG', 'hyperUnstdDG']
-	TREquation    = ['problem'  ,  'problem'    , 'problem'  , 'problem'   ]#,'problem'        , 'problem'    , 'problem']
+	TRProblem     = ['hyperConvect', 'hyperMass', 'hyperUnstd', 'hyperConvectDG', 'hyperMassDG', 'hyperUnstdDG']
+	TREquation    = ['problem'    , 'problem'  , 'problem'    ,'problem'        , 'problem'    , 'problem']
 
 	
-	MXProblem     = ['ampere' , 'ampere_current']
-	MXEquation    = ['problem', 'problem'   ]
+	MXProblem     = []#['ampere' , 'ampere_current']
+	MXEquation    = []#['problem', 'problem'   ]
 	
-	MixedProblem  = ['hartmann', 'laplace', 'pois2fluids', 'pois3fluids']#, 'pois2fluidsDG', 'pois3fluidsDG']
-	MixedEquation = ['problem' , 'problem', 'problem'    , 'problem'    ]# , 'problem'	  , 'problem'      ]
+	MixedProblem  = ['pois2fluids', 'pois2fluidsDG', 'pois3fluids', 'pois3fluidsDG']#['hartmann', 'laplace', 'pois2fluids', 'pois3fluids']#, 'pois2fluidsDG', 'pois3fluidsDG']
+	MixedEquation = ['problem'    , 'problem'      , 'problem'    , 'problem'      ]#['problem' , 'problem', 'problem'    , 'problem'    ]# , 'problem'	  , 'problem'      ]
 	
 	problem  = []
 	equation = []

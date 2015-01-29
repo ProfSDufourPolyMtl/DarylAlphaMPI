@@ -43,85 +43,12 @@
          case('U1')
             if(x(2)>=0.0d0)then
                ND = 128.0d0*x(2)*(0.25-x(2))
-               flag = 1
-            endif
-
-         case('U2')
-            ND = 0.0d0
-            flag = 1
-
-         case('U3')
-            ND = 0.0d0
-            flag = 1
-
-         case('F1')
-            if(x(2) > UDeps) then
-               ND =  1.0d0
-            elseif(x(2) < -UDeps) then
-               ND = 0.0d0
-            else
-               ND = 0.5d0*x(2)/UDeps + 0.5d0
-            endif
-            flag = 1
-            
-         case('F2')
-            if(x(2) > -.25d0 + UDeps) then
-               ND =  0.0d0
-            elseif(x(2) < -.25d0-UDeps) then
-               ND = 1.0d0
-            else
-               ND = 0.5d0*(-.25d0-x(2))/UDeps + 0.5d0
-            endif
-            flag = 1
-         end select
-      endif 
-      
-! ENTREE
-      if(tag == 3 ) then
-         select case(var)
-         case('U1')
-            if(x(2)<0.0d0 .and. x(2)>=-0.25d0)then
-               ND = -64.0d0*x(2)*(0.25+x(2))
-               flag = 1
-            endif
-         case('U2')
-            ND = 0.0d0
-            flag = 1
-
-         case('U3')
-            ND = 0.0d0
-            flag = 1
-
-         case('F1')
-            if(x(2) > UDeps) then
-               ND =  1.0d0
-            elseif(x(2) < -UDeps) then
-               ND = 0.0d0
-            else
-               ND = 0.5d0*x(2)/UDeps + 0.5d0
-            endif
-            flag = 1
-            
-         case('F2')
-            if(x(2) > -.25d0 + UDeps) then
-               ND =  0.0d0
-            elseif(x(2) < -.25d0-UDeps) then
-               ND = 1.0d0
-            else
-               ND = 0.5d0*(-.25d0-x(2))/UDeps + 0.5d0
-            endif
-            flag = 1
-         end select
-      endif 
-      
-! ENTREE
-      if(tag == 3 ) then
-         select case(var)
-         case('U1')
-            if(x(2)<-0.25d0 .and. x(2)>=-0.5d0)then
+            elseif(x(2)<=-0.25d0)then 
                ND = -128.0d0*(0.5+x(2))*(0.25+x(2))
-               flag = 1
-            endif
+            else
+               ND = -64.0d0*x(2)*(0.25+x(2))
+            endif 
+            flag = 1
 
          case('U2')
             ND = 0.0d0
@@ -150,7 +77,6 @@
                ND = 0.5d0*(-.25d0-x(2))/UDeps + 0.5d0
             endif
             flag = 1
-            
          end select
       endif 
 
@@ -683,7 +609,12 @@
       case('FD_GAMMA')
          PQParam = 1.0d0
          PQType  = 'CONSTANT'  
-         
+
+! COEFFICIENT DE DILATATION THERMIQUE
+      case( 'FD_ALPHA')
+         PQParam = 1.0d0
+         PQType  = 'CONSTANT' 
+                  
 ! CHALEUR SPECIFIQUE
       case('HT_CV')
          PQParam = 1.0d0
@@ -756,7 +687,7 @@
 !             FAIRE LA GESTION ENTRE VECTEUR ET SCALAIRE
       inflowTag(1) = 3
       inflowTag(2) = -10
-  
+ 
       end subroutine getInflowTag
 !======================================================================!
 !                                                                      !

@@ -579,7 +579,7 @@
      &  OP, err 
      &  )
       implicit none 
-      double precision, dimension(:), intent(inout)      :: V
+      double precision, dimension(:), intent(inout)   :: V
       integer, intent(in)                             :: V_LEN
       integer, dimension(:), intent(inout)            :: WEIGHT
       integer, dimension(:), intent(inout)            :: SHARE_PART

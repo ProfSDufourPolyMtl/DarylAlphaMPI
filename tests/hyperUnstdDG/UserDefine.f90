@@ -34,7 +34,7 @@
 ! CORPS DE LA FONCTION
 
 ! ENTREE
-      if(tag == 6 .or. tag == 23 .or. tag == 27)then
+      if(tag == 1 .or. tag == 3 .or. tag == 5)then
          select case(var)
          case('F1')
             ND   = exp(x(1)+x(2)+x(3)+t)
@@ -558,9 +558,9 @@
 ! VARIABLES
 ! ATTENTION : LE DERNIER INFLOW TAG EST TOUJOURS A -10, CA EVITE DE  
 !             FAIRE LA GESTION ENTRE VECTEUR ET SCALAIRE
-      inflowTag(1) = 6
-      inflowTag(2) = 23
-      inflowTag(3) = 27
+      inflowTag(1) = 1
+      inflowTag(2) = 3
+      inflowTag(3) = 5
       inflowTag(4) = -10
  
       end subroutine getInflowTag

@@ -38,61 +38,39 @@
 ! CORPS DE LA FONCTION
 
 ! ENTREE
-      if(tag == 33 ) then
+      if(tag == 3 ) then
          select case(var)
-         case('U1')
-            ND = 64.0d0*x(2)*(0.25-x(2))
-            flag = 1
-
-         case('U2')
-            ND = 0.0d0
-            flag = 1
-
-         case('U3')
-            ND = 0.0d0
-            flag = 1
-
-         case('F1')
-            if(x(2) > UDeps) then
-               ND =  1.0d0
-            elseif(x(2) < -UDeps) then
+            case('U1')
+               if(x(2)>=0.0d0)then
+                  ND = 64.0d0*x(2)*(0.25-x(2))
+                  flag = 1
+               else 
+                  ND = -192.0d0*x(2)*(0.25+x(2))
+                  flag = 1
+               endif
+            case('U2')
                ND = 0.0d0
-            else
-               ND = 0.5d0*x(2)/UDeps + 0.5d0
-            endif
-            flag = 1
-         end select
-      endif 
-      
-! ENTREE
-      if(tag == 35 ) then
-         select case(var)
-         case('U1')
-            ND = -192.0d0*x(2)*(0.25+x(2))
-            flag = 1
+               flag = 1
 
-         case('U2')
-            ND = 0.0d0
-            flag = 1
-
-         case('U3')
-            ND = 0.0d0
-            flag = 1
-
-         case('F1')
-            if(x(2) > UDeps) then
-               ND =  1.0d0
-            elseif(x(2) < -UDeps) then
+            case('U3')
                ND = 0.0d0
-            else
-               ND = 0.5d0*x(2)/UDeps + 0.5d0
-            endif
-            flag = 1
-         end select
+               flag = 1
+
+            case('F1')
+               if(x(2) > UDeps) then
+                  ND =  1.0d0
+               elseif(x(2) < -UDeps) then
+                  ND = 0.0d0
+               else
+                  ND = 0.5d0*x(2)/UDeps + 0.5d0
+               endif
+               flag = 1
+            end select
       endif 
+          
 
 ! SORTIE
-      if(tag == 38 .or. tag == 40)then
+      if(tag == 4)then
          select case(var)
          case('U1')
             ND = 0.0d0
@@ -114,7 +92,7 @@
        endif 
 
 ! DESSUS/DESSOUS
-      if(tag == 11 .or. tag == 23)then
+      if(tag == 1 .or. tag == 2)then
          select case(var)
          case('U1')
             ND = 0.0d0
@@ -135,7 +113,7 @@
       endif 
 
 ! COTES
-      if(tag == 31 .or. tag == 27 .or. tag == 19 .or. tag == 15) then
+      if(tag == 5 .or. tag == 6) then
          select case(var)
          case('U1')
             ND = 0.0d0
@@ -194,10 +172,10 @@
          NIS = 0.5D0*(64.0d0*x(2)*(0.25-x(2))-192.0d0*x(2)*(0.25+x(2)))
          
       case('U2')
-         NIS = 0.0d0
+         NIS = 1.0d-6
          
       case('U3')
-         NIS = 0.0d0
+         NIS = 1.0d-6
          
       case('F1')
             if(x(2) > UDeps) then
@@ -680,7 +658,7 @@
 ! VARIABLES
 ! ATTENTION : LE DERNIER INFLOW TAG EST TOUJOURS A -10, CA EVITE DE  
 !             FAIRE LA GESTION ENTRE VECTEUR ET SCALAIRE
-      inflowTag(1) = 6
+      inflowTag(1) = 3
       inflowTag(2) = -10
  
       end subroutine getInflowTag

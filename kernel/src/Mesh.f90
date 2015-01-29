@@ -205,7 +205,15 @@
       
       integer, dimension(:), pointer            :: EXPAND       =>NULL()
       integer, dimension(:), pointer            :: RESTRICT     =>NULL()
-      
+
+! SOLVER DE GALERKIN DISCONTINU
+      integer                             :: NB_TOT_DDL_DG_SHARE= 0
+      integer                             :: NB_DDL_P1_DG_SHARE = 0 
+      integer                             :: NB_DDL_P2_DG_SHARE = 0
+      integer                             :: SIZE_EXPAND_DG     = 0 
+      integer, dimension(:), pointer      :: EXPAND_DG          =>NULL()
+      integer, dimension(:), pointer      :: OFF_SET_VAR_DG     =>NULL()
+
 ! DEBIT ET COURRANT
       integer, dimension(MAXDEBIT)              :: DEBIT_RENUM  = 0 
       integer, dimension(MAXDEBIT)              :: CURRENT_RENUM= 0
@@ -3775,10 +3783,6 @@
       integer                                   :: i
       integer                                   :: j
       integer                                   :: l
-      integer                                   :: nbFace1            
-      integer                                   :: nbFace2            
-      integer                                   :: nbFace3            
-      integer                                   :: nbFace4 
       integer                                   :: neiE
       integer                                   :: neiF
       integer,dimension(:,:),pointer            :: elFaceGraph  =>NULL()
@@ -3832,11 +3836,6 @@
       MappingMat(4,2) = MappingMat(2,4)
       MappingMat(4,3) = MappingMat(3,4)
 
-! INITIALISE LES INDICES POUR LES TABLES DE FLUX
-      nbFace1 = 1
-      nbFace2 = 1
-      nbFace3 = 1
-      nbFace4 = 1
 ! RECUPERE LES CARACTERISTIQUES DE L ELEMENT DE REFERENCE
       nbElTotNode = getVarElNbNode(ED,'',err)
       nbElTotNode = nbElTotNode + getVarElNbDNode(ED,'',err)
@@ -4035,67 +4034,6 @@
 !======================================================================!
 !                                                                      !
 !======================================================================!
-      subroutine getMeshFluxTable
-     &           (
-     &            MD, var, e, nbElFace, nbPhi, indNodFace, err
-     &           ) 
-      implicit none 
-! ARGUMENT(S)
-      type(MeshData), intent(in)                    :: MD
-      character(len=*), intent(in)                  :: var
-      integer, intent(in)                           :: e
-      integer, intent(in)                           :: nbElFace
-      integer, intent(in)                           :: nbPhi
-      integer, dimension(:,:), intent(inout)        :: indNodFace
-      integer, intent(out)                          :: err
-
-! VARIABLE(S)
-      integer, dimension(128,128)               :: W       
-      integer                                   :: ID
-      integer                                   :: nbPhiMax
-      integer                                   :: i
-
-! VERIFICATION
-      if(.not. MD%LOC%INITIALIZED)then
-         err = FAILURE()
-         call WriteErrMessage(err,'getMeshFluxTable')
-         return
-      endif
-
-! ACQUISITION DE L'ID
-! ATTENTION : JE PREND POUR ACQUIS QUE TOUS LES T_ij ONT LES MEMES 
-!             INTERPOLANTS.
-      ID = getVarID(var,err)
-
-! ATTENTION : CALCUL DU SAUT DANS LA TABLE DES FLUX. ON GERE SEULEMENT 
-!             P1 ET P2
-
-      nbPhiMax = 4
-      if(MD%LOC%FT%isP2) nbPhiMax = 10 
-
-      if(err/=0)then
-          err = MEMORY_ERR()
-          call WriteErrMessage(err,'getMeshFluxTable')
-          return
-      endif
-
-      do i = 1, nbElFace
-            call IZEROS(nbPhi,W(1:nbPhi,i))
-
-!     PASSAGE DES NOEUDS ASSOCIES AUX FACES LOCALEMENT
-            W(1:nbPhi,i) = MD%LOC%FT%faceNumP
-     &                    (nbPhiMax*(e-1)+1:(nbPhiMax*(e-1)+nbPhi),i) 
-
-!     PASSAGE DES NOEUDS ASSOCIES DANS SOL
-         indNodFace(1:nbPhi,i) = MD%LOC%Var(ID)%numbr(W(1:nbPhi,i))
-      enddo
-
-      err = OK()
-      return
-      end subroutine getMeshFluxTable
-!======================================================================!
-!                                                                      !
-!======================================================================!
       subroutine getMeshTagFace(MD, TagFace, err)
       implicit none 
 ! ARGUMENTS
@@ -4220,10 +4158,14 @@
          return 
       endif
 
-      call LocalVirtMeshInitialize(MD,MD%GLB,MD%LOC,err)
+      call LocalVirtMeshInitialize(MD,MD%GLB,MD%LOC,isDG,err)
       
       call BuildRestExps(MD, MD%GLB, MD%LOC, err) 
-      
+
+      if(isDG)then 
+        call BuildMeshDGVectSharedNode(MD, MD%GLB, MD%LOC, err)
+      endif
+
       MD%INITIALIZED = .true.
       err = OK()
       end subroutine MeshInitialize
@@ -4260,10 +4202,11 @@
       if(associated(MD%NPART))             deallocate(MD%NPART)
       if(associated(MD%EXPAND))            deallocate(MD%EXPAND)
       if(associated(MD%RESTRICT))          deallocate(MD%RESTRICT)
-      if(associated(MD%WEIGHT))          deallocate(MD%WEIGHT)
+      if(associated(MD%WEIGHT))            deallocate(MD%WEIGHT)
 !       if(associated(MD%SHARE_PART_GLB))     deallocate(MD%SHARE_PART_GLB)
-      if(associated(MD%SHARE_PART))         deallocate(MD%SHARE_PART)
-
+      if(associated(MD%SHARE_PART))        deallocate(MD%SHARE_PART)
+      if(associated(MD%EXPAND_DG))         deallocate(MD%EXPAND_DG)
+      if(associated(MD%OFF_SET_VAR_DG))    deallocate(MD%OFF_SET_VAR_DG)
 
       nullify(MD%eMetisPart)
       nullify(MD%EPART)
@@ -4274,7 +4217,8 @@
       nullify(MD%WEIGHT)
 !       nullify(MD%SHARE_PART_GLB)
       nullify(MD%SHARE_PART)
-
+      nullify(MD%EXPAND_DG)
+      nullify(MD%OFF_SET_VAR_DG)
 
       MD%NB_SHARE     = 0
 
@@ -4471,12 +4415,13 @@
 !======================================================================!
 !                                                                      !
 !======================================================================!
-      subroutine LocalVirtMeshInitialize(MD, GLB, LOC, err)
+      subroutine LocalVirtMeshInitialize(MD, GLB, LOC, isDG, err)
       implicit none 
 ! ARGUMENTS
       type(MeshData), intent(inout)                :: MD
       type(VirtMeshData), intent(inout)            :: GLB
       type(VirtMeshData), intent(inout)            :: LOC
+      logical, intent(in)                          :: isDG
       integer, intent(out)                         :: err
 
 ! VARIABLE(S)
@@ -4713,14 +4658,15 @@
       call buildNumbr(LOC, err)
       if(err /= OK()) return
 
-! CONSTRUCTION DES TABLES NUMER POUR LES FLUX ! POUR LE MOMENT ON COMMENTE !!!!!!!!!!!!!!!!
-!       if(isDG)then
-!          if(message) write(IOS_STDOUT,'(a)') 
-!      &   "|       * Construction des tables de numerotation des flux  |"
-!          call AllocFluxTbl(LOC, ED, err)
-!          call FluxExtNode(LOC, ED, err)
-!          if(err /= OK()) return
-!       endif
+! CONSTRUCTION DES TABLES NUMER POUR LES FLUX 
+! DEBUG
+      if(isDG)then
+         if(message) write(IOS_STDOUT,'(a)') 
+     &   "|       * Construction des tables de numerotation des flux  |"
+         call AllocFluxTbl(LOC, LOC%ED, err)
+         call FluxExtNode(LOC, LOC%ED, err)
+         if(err /= OK()) return
+      endif
 
 ! DESTRUCTION DES GRAPHES, LEUR TRAVAIL EST TERMINE
       if(message) write(IOS_STDOUT,'(a)') 
@@ -8070,10 +8016,510 @@
       
       err = OK()
       return 
-      end function
+      end function getMeshGlbNbElement
+!======================================================================!
+!                                                                      !
+!======================================================================!    
+      subroutine BuildMeshDGVectSharedNode(MD, GLB, LOC, err)
+      implicit none 
+! ARGUMENTS
+      type(MeshData), intent(inout)                :: MD
+      type(VirtMeshData), intent(inout)            :: GLB
+      type(VirtMeshData), intent(inout)            :: LOC
+      integer, intent(out)                         :: err
+! VARIABLES  
+      integer                                :: e 
+      integer                                :: i 
+      integer                                :: j 
+      integer                                :: k
+      integer                                :: m 
+      integer                                :: n  
+      integer                                :: idum 
+      integer                                :: idum1
+      integer                                :: idum2 
+      integer                                :: idum3
+      integer                                :: idum4
+      integer                                :: idum5
+      integer                                :: idum6
+      integer                                :: idum7
+      integer                                :: idum8
+      integer                                :: ID 
+      integer                                :: elNbFace
+      integer                                :: rank 
+      integer                                :: nbGlbNode
+      integer                                :: nbLocNode
+      integer                                :: nbElVert 
+      integer                                :: nbElEdge
+      integer                                :: nbNodeEl
+      integer                                :: nbGlbElement
+      integer                                :: nbLocElement
+      integer                                :: nbGlbDGGeoShareNode
+      integer                                :: nbGlbDGEdgeShareNode
+      integer                                :: nbTotGlbDGShareNode
+      integer                                :: nbLocDGShareNode
+      integer                                :: offSetGlbDGGeoNode
+      integer                                :: offSetLocDGGeoNode
+      integer                                :: offSetDGElNode
+      integer                                :: nbGlbDGDDLShare
+      integer, dimension(:), pointer         :: RestSharedNode => NULL() 
+      integer, dimension(:), pointer         :: ExpSharedNode  => NULL()
+      integer, dimension(:), pointer         :: offSetVarDG    => NULL()
+      character(len=8)                       :: var 
+      
+! ACQUISITION DU RANG DU PROCESSUS
+      call MPI_Comm_Rank(MPI_COMM_WORLD, rank, err)
+
+! ACQUISITION DES INFOS SUR L'ELEMENT
+      elNbFace = getElNbFace(LOC%ED, err)
+      nbElVert = getElNbVert(LOC%ED, err)
+      nbElEdge = getElNbEdge(LOC%ED, err)
+! IL Y A TOUJOURS LES SOMMETS DE L'ELEMENT DANS LA TABLE CONNECT
+      idum1    = getElVarNbEdgeNode(LOC%ED,'',err)
+      idum2    = getElVarNbFaceNode(LOC%ED,'',err)
+      idum3    = getElVarNbIntNode(LOC%ED,'',err)
+      offSetDGElNode = nbElVert + idum1*nbElEdge + idum2*elNbFace +  
+     &                 idum3 !nbElVert+nbElEdge
+      if(GLB%FT%isP2)then
+         nbGlbNode = (nbElVert+nbElEdge)*GLB%nbElement
+         nbLocNode = (nbElVert+nbElEdge)*LOC%nbElement
+!          offSetDGElNode = GLB%nbGeoNode  + GLB%nbEdgeNode 
+!      &             + GLB%nbFaceNode + GLB%nbIntNode !nbElVert+nbElEdge
+      else
+         nbGlbNode = (nbElVert)*GLB%nbElement
+         nbLocNode = (nbElVert)*LOC%nbElement
+!          offSetDGElNode = nbElVert
+      endif 
+      offSetGlbDGGeoNode = nbElVert*GLB%nbElement
+      offSetLocDGGeoNode = nbElVert*LOC%nbElement
+
+! ALLOCATION DE LA TABLE DE RESTRICTION DES NOEUDS DG PARTAGES
+      allocate(RestSharedNode(nbGlbNode), stat=err)
+      if(err==0) allocate(offSetVarDG(MAXELVAR), stat=err)
+      if(err /= 0)then 
+         err = MEMORY_ERR()
+         call WriteErrMessage(err,  'BuildMeshDGVectSharedNode1')
+         return
+      endif
+
+! INITIALISATION
+      call IZEROS(nbGlbNode, RestSharedNode)
+      nbGlbDGGeoShareNode  = 0
+      nbGlbDGEdgeShareNode = 0
+      nbTotGlbDGShareNode  = 0 
+      nbLocDGShareNode     = 0 
+
+! RAPPEL : ON PREND POUR ACQUIS QUE LES NOEUDS DANS LES FLUX TABLES SONT
+!          DANS L'ORDRE SUIVANT:
+!          [
+!            GEO DE ELEMENT 1
+!            EDGE DE ELEMENT 1
+!            GEO DE ELEMENT 2
+!            EDGE DE ELEMENT 2
+!            ...
+!            GEO DE ELEMENT k
+!            EDGE DE ELEMENT k
+!            ... 
+!          ]
+!          ON PREND AUSSI POUR ACQUIS QUE LES NOEUDS GEO SONT NUMEROTES 
+!          AU COMPLET AVANT LES NOEUDS SUR LES EDGES ET QUE LES NOEUDS 
+!          SUR LES EDGES SONT NUMEROTES AU COMPLET AVANT LES NOEUDS SUR 
+!          LES FACES DANS CONNECT, IE
+!                          CONNECT
+!                GEO   |    EDGE     |    FACE
+! ELEMENT 1 :  1 2 3 4   9  10 11 12   17 18 19 20
+! ELEMENT 2 :  5 6 7 8   13 14 15 16   21 22 23 24 
+!                               ...
+!          ON CONSIDERE SEULEMENT P1 ET P2. SI VOUS AJOUTEZ D'AUTRES 
+!          TYPES DE NOEUD, JE VOUS SUGGERE D'EMPLOYER LA MEME LOGIQUE.
+
+
+!       do i = 1, GLB%nbElement
+!       write(911,*)  GLB%connect(11,i), 
+!      &  GLB%connect(12,i),GLB%connect(13,i), GLB%connect(14,i),
+!      &  GLB%connect(15,i), GLB%connect(16,i),GLB%connect(17,i), 
+!      &  GLB%connect(18,i), GLB%connect(19,i), GLB%connect(20,i)
+!          write(950,*) MD%eMetisPart(i)
+!       enddo   
+!       do i = 1, GLB%nbElement
+!       write(911,*) GLB%connect(1,i), GLB%connect(2,i),
+!      &  GLB%connect(3,i), GLB%connect(4,i),GLB%connect(5,i), 
+!      &  GLB%connect(6,i),GLB%connect(7,i), GLB%connect(8,i),
+!      &  GLB%connect(9,i), GLB%connect(10,i), GLB%connect(11,i), 
+!      &  GLB%connect(12,i),GLB%connect(13,i), GLB%connect(14,i),
+!      &  GLB%connect(15,i), GLB%connect(16,i),GLB%connect(17,i), 
+!      &  GLB%connect(18,i), GLB%connect(19,i), GLB%connect(20,i)
+!       enddo 
+
+!       do i = 1, nbGlbNode
+!       write(912,*)  GLB%FT%ElNumP(i,1),GLB%FT%ElNumP(i,2),
+!      &   GLB%FT%ElNumP(i,3), GLB%FT%ElNumP(i,4)
+!       enddo   
+!       do i = 1, nbGlbNode
+!       write(913,*)  GLB%FT%faceNumP(i,1),GLB%FT%faceNumP(i,2),
+!      &   GLB%FT%faceNumP(i,3), GLB%FT%faceNumP(i,4)
+!       enddo 
+
+! ON PARCOURT LA TABLE ElNumP.
+! ON VEUT LE NOMBRE DE NOEUDS PAR ELEMENT
+      nbNodeEl = nbElVert
+      if(GLB%FT%isP2) nbNodeEl = nbElVert + nbElEdge
+      do k = 1, nbGlbNode
+        do i = 1, elNbFace 
+          idum = GLB%FT%ElNumP(k,i)
+! ON TROUVE L'ELEMENT AUQUEL APPARTIENT LE NOEUD COURANT
+          idum1 = (k-1)/nbNodeEl + 1!C'EST = A FLOOR((k-1)/nbNodeEl)+1
+! VERIFICATION QUE LES NOEUDS FONT PARTI DE LA MEME PARTITION
+          if(MD%eMetisPart(idum)/=MD%eMetisPart(idum1))then
+! NOTE : ON PASSE PAR CONNECT POUR S'ASSURER QUE LES NOEUDS DE LA 
+!        TABLE DE FLUX CORRESPOND A LA POSITION APPROPRIEE DANS LA TABLE 
+!        DE RESTRICTION ET CA FACILITE LA RENUMEROTATION POUR OBTENIR 
+!        L'ORDRE SUIVANT DANS LA TABLE D'EXPANSION : TOUS LES NOEUDS 
+!        GEO, PUIS LES NOEUDS EDGES.
+              idum2 = mod(k-1,nbNodeEl)
+              idum3 = GLB%connect(idum2+1+offSetDGElNode,idum1)
+            if(RestSharedNode(idum3)==0)then 
+              nbTotGlbDGShareNode = nbTotGlbDGShareNode + 1
+! ON COMPTE LES DIFFERENTS TYPES DE NOEUDS 
+              if(idum2<nbElVert)then
+                nbGlbDGGeoShareNode  = nbGlbDGGeoShareNode + 1 
+              endif
+              if(idum2>=nbElVert)then
+                nbGlbDGEdgeShareNode = nbGlbDGEdgeShareNode + 1
+              endif
+! ON INSERE DANS RestSharedNode.
+              RestSharedNode(idum3) = nbTotGlbDGShareNode
+! SI LE NOEUD APPARTIENT AU PROCESSEUR COURANT 
+              if(MD%eMetisPart(idum1)==rank)then
+                nbLocDGShareNode = nbLocDGShareNode + 1 
+              endif
+            endif
+          endif 
+        enddo
+      enddo 
+
+! ON RENUMEROTE 
+! NOTE : ON S'ASSURE QUE LES NOEUDS DE LA RESTRICTION RESPECTE CET 
+!        ORDRE : [ TOUS LES GEO NODES ; TOUS LES EDGES NODES ]
+!        AFIN DE S'ASSURER DE LA COMPATIBILITE AVEC LA TABLE DE FLUX ET 
+!        DE PERMETTRE UN MAPPING DE REFERENCE POUR P1 ET P2 EN UTILISANT
+!        LA CONCATENATION, IE LES COMPOSANTES DU VECTEUR EXPANSION DE 
+!        1 A nbGlbDGGeoShareNode CORRESPOND AU NOEUD DE P1 ET 1 A 
+!        (nbGlbDGGeoShareNode + nbGlbDGEdgeShareNode) CORRESPOND AU 
+!        NOEUD DE P2
+      k = 0 
+      do i = 1, nbGlbNode
+        if(RestSharedNode(i)/=0)then
+          k = k + 1
+          RestSharedNode(i) = k 
+        endif
+      enddo  
+
+! ALLOCATION DE LA TABLE D'EXPANSION DES NOEUDS DG PARTAGES.
+! LA TABLE RELIE LES NOEUDS PARTAGES GLOBAL A CEUX LOCAL 
+      allocate(ExpSharedNode(nbTotGlbDGShareNode), stat=err)
+      if(err /= 0)then 
+         err = MEMORY_ERR()
+         call WriteErrMessage(err,  'BuildMeshDGVectSharedNode3')
+         return
+      endif
+! INITIALISATION
+      call IZEROS(nbTotGlbDGShareNode, ExpSharedNode)
+      n = 0 
+
+      do i = 1, LOC%nbElement
+! ON CHERCHE L'ELEMENT GLOBAL CORRESPONDANT 
+        idum = MD%EPART(rank+1)-1+i 
+        e = MD%eperm(idum)
+! ON VEUT LES FLUX 
+        idum = nbNodeEl*(e-1)+1
+        idum2 = nbNodeEl*(i-1)+1
+        if(GLB%FT%isP2)then
+          idum5 = idum - (e-1)*nbElEdge
+          idum6 = idum2 - (i-1)*nbElEdge
+        else
+          idum5 = idum
+          idum6 = idum2
+        endif
+        do j = 1, nbElVert
+          idum1 = idum + j - 1
+          idum3 = idum2 + j - 1
+          idum7 = idum5 + j - 1 
+          idum8 = idum6 + j - 1 
+          do k = 1, elNbFace 
+            if(GLB%FT%faceNumP(idum1,k)/=idum7)then
+              if(LOC%FT%faceNumP(idum3,k)==idum8)then
+! LE NOEUD N'APPARTIENT PAS A LA PARTITION. 
+! ON IDENTIFIE ALORS NEGATIVEMENT LE NOEUD CORRESPONDANT DE GLOBAL.
+! ON PEUT L'IDENTIFIER DANS LA TABLE PAR LE SIGNE NEGATIF.
+                idum4 = GLB%FT%FaceNumP(idum1,k)
+                LOC%FT%faceNumP(idum3,k) = -RestSharedNode(idum4) 
+              endif
+            endif
+          enddo
+! ON REMPLIT LA TABLE D'EXPANSION
+          idum4 = RestSharedNode(idum7)
+          if(idum4/=0)then
+            if(ExpSharedNode(idum4)==0)then
+              ExpSharedNode(idum4) = idum8
+              n = n + 1
+            endif 
+          endif
+        enddo
+
+        if(GLB%FT%isP2)then
+          idum5 = idum + nbElVert
+          idum6 = idum2 + nbElVert 
+          idum = (e-1)*nbElEdge + offSetGlbDGGeoNode + 1
+          idum2 = (i-1)*nbElEdge + offSetLocDGGeoNode + 1
+
+          do j = 1, nbElEdge
+            idum7 = idum5 + j - 1
+            idum8 = idum6 + j - 1 
+            idum1 = idum + j - 1
+            idum3 = idum2 + j - 1 
+            do k = 1, elNbFace 
+              if(GLB%FT%faceNumP(idum7,k)/=idum1)then
+                if(LOC%FT%faceNumP(idum8,k)==idum3)then
+! LE NOEUD N'APPARTIENT PAS A LA PARTITION. 
+! ON IDENTIFIE ALORS NEGATIVEMENT LE NOEUD CORRESPONDANT DE GLOBAL.
+! ON PEUT L'IDENTIFIER DANS LA TABLE PAR LE SIGNE NEGATIF.
+                  idum4 = GLB%FT%FaceNumP(idum7,k)
+                  LOC%FT%faceNumP(idum8,k) = -RestSharedNode(idum4)
+                endif
+              endif
+            enddo
+! ON REMPLIT LA TABLE D'EXPANSION
+            idum4 = RestSharedNode(idum1) 
+            if(idum4/=0)then
+              if(ExpSharedNode(idum4)==0)then
+                ExpSharedNode(idum4) = idum3
+                n = n + 1 
+              endif
+            endif
+          enddo
+        endif 
+      enddo
+
+! VERIFICATION 
+      if(n/=nbLocDGShareNode)then 
+         err = INVALID_ARG_ERR()
+         call WriteErrMessage(err,  'BuildMeshDGVectSharedNode4')
+         return        
+      endif
+
+! CONSTRUCTION DU VECTEUR DE COMMUNICATION DES DDLs ET NON DES NODES
+      call IZEROS(MAXELVAR, offSetVarDG)
+      nbGlbDGDDLShare = 0
+      do n = 1, LOC%nbVar
+        ID = getVarID(LOC%VarName(n),err) 
+        if(LOC%Var(ID)%disc)then
+          i = i + 1
+          offSetVarDG(ID) = nbGlbDGDDLShare + 1 
+          var = LOC%VarName(n)
+          var = getVarInterpType(LOC%ED, Var, err)
+          if(trim(var)=='P1LAGRDG')then
+            nbGlbDGDDLShare = nbGlbDGDDLShare + nbGlbDGGeoShareNode
+          elseif(trim(var)=='P2LAGRDG')then
+            nbGlbDGDDLShare = nbGlbDGDDLShare + nbGlbDGGeoShareNode +
+     &                        nbGlbDGEdgeShareNode
+          endif
+        endif
+      enddo
+
+! SAUVEGARDE DANS LA STRUCTURE MD 
+      MD%NB_TOT_DDL_DG_SHARE = nbGlbDGDDLShare 
+      MD%NB_DDL_P1_DG_SHARE = nbGlbDGGeoShareNode
+      MD%NB_DDL_P2_DG_SHARE = nbGlbDGGeoShareNode + nbGlbDGEdgeShareNode
+      MD%SIZE_EXPAND_DG = nbTotGlbDGShareNode
+      MD%EXPAND_DG => ExpSharedNode
+      MD%OFF_SET_VAR_DG => offSetVarDG
+
+! DEALLOCATION
+      if(associated(RestSharedNode)) deallocate(RestSharedNode)
+      nullify(RestSharedNode)
+      nullify(ExpSharedNode)
+      nullify(offSetVarDG)
+
+      err = OK()
+      return 
+      end subroutine BuildMeshDGVectSharedNode
 !======================================================================!
 !                                                                      !
 !======================================================================! 
+      subroutine getMeshFluxTable
+     &           (
+     &            MD, var, e, nbElFace, nbPhi, indNodFace, err
+     &           ) 
+      implicit none 
+! ARGUMENT(S)
+      type(MeshData), intent(in)                    :: MD
+      character(len=*), intent(in)                  :: var
+      integer, intent(in)                           :: e
+      integer, intent(in)                           :: nbElFace
+      integer, intent(in)                           :: nbPhi
+      integer, dimension(:,:), intent(inout)        :: indNodFace
+      integer, intent(out)                          :: err
+
+! VARIABLE(S)
+      integer, dimension(128,128)               :: W       
+      integer                                   :: ID
+      integer                                   :: nbPhiMax
+      integer                                   :: i
+      integer                                   :: j
+      integer                                   :: idum 
+
+! VERIFICATION
+      if(.not. MD%LOC%INITIALIZED)then
+         err = FAILURE()
+         call WriteErrMessage(err,'getMeshFluxTable')
+         return
+      endif
+
+! ACQUISITION DE L'ID
+! ATTENTION : JE PREND POUR ACQUIS QUE TOUS LES T_ij ONT LES MEMES 
+!             INTERPOLANTS.
+      ID = getVarID(var,err)
+
+! ATTENTION : CALCUL DU SAUT DANS LA TABLE DES FLUX. ON GERE SEULEMENT 
+!             P1 ET P2
+
+      nbPhiMax = 4
+      if(MD%LOC%FT%isP2) nbPhiMax = 10 
+
+      if(err/=0)then
+          err = MEMORY_ERR()
+          call WriteErrMessage(err,'getMeshFluxTable')
+          return
+      endif
+
+      do i = 1, nbElFace
+        call IZEROS(nbPhi,W(1:nbPhi,i))
+
+!     PASSAGE DES NOEUDS ASSOCIES AUX FACES LOCALEMENT
+        W(1:nbPhi,i) = MD%LOC%FT%faceNumP
+     &                    (nbPhiMax*(e-1)+1:(nbPhiMax*(e-1)+nbPhi),i) 
+
+!     PASSAGE DES NOEUDS ASSOCIES DANS SOL OU L'INDICE DANS LE VECTEUR 
+!     DDL 
+        do j = 1, nbPhi
+          if(W(j,i)<0)then 
+            idum = abs(W(j,i)) + MD%OFF_SET_VAR_DG(ID) - 1 
+            indNodFace(j,i) = -idum
+          else
+            indNodFace(j,i) = MD%LOC%Var(ID)%numbr(W(j,i))
+          endif
+        enddo
+      enddo
+
+      err = OK()
+      return
+      end subroutine getMeshFluxTable
+!======================================================================!
+!                                                                      !
+!======================================================================!      
+      subroutine DG_FILL_COMM_DDL
+     &           (
+     &            MD, DSEND_BUF, DRECV_BUF, ShareDDL, SOL, err
+     &           )
+! ARGUMENTS 
+      type(MeshData), pointer                          :: MD 
+      double precision, dimension(:), intent(inout)    :: DSEND_BUF
+      double precision, dimension(:), intent(inout)    :: DRECV_BUF 
+      double precision, dimension(:), intent(inout)    :: ShareDDL
+      double precision, dimension(:), intent(in)       :: SOL
+      integer, intent(inout)                           :: err 
+
+! VARIABLES 
+      integer                                      :: i
+      integer                                      :: j  
+      integer                                      :: n 
+      integer                                      :: idum 
+      integer                                      :: idum1 
+      integer                                      :: ID 
+      integer, dimension(:), pointer               :: varNumbr => NULL()
+      character(len=8)                             :: var 
+
+! INITIALISATION 
+      call DZEROS(MD%NB_TOT_DDL_DG_SHARE, DSEND_BUF)
+
+! ON REMPLIT LE BUFFER
+      do n = 1, MD%LOC%nbVar 
+        var = MD%LOC%VarName(n)
+        ID  = getVarID(var,err)
+        if(MD%LOC%Var(ID)%disc)then 
+          call getMeshVarNumbr(MD, var, varNumbr, err)
+          var = getVarInterpType(MD%LOC%ED, var, err)
+          if(var=='P1LAGRDG')then 
+            do i = 1, MD%NB_DDL_P1_DG_SHARE
+              idum = MD%EXPAND_DG(i)
+              if(idum/=0)then
+                idum = varNumbr(idum)
+                idum1 = i + MD%OFF_SET_VAR_DG(ID) - 1
+                DSEND_BUF(idum1) = SOL(idum)
+              endif
+            enddo
+          elseif(var=='P2LAGRDG')then
+            do i = 1, MD%NB_DDL_P2_DG_SHARE
+              idum = MD%EXPAND_DG(i)
+              if(idum/=0)then
+                idum = varNumbr(idum)
+                idum1 = i + MD%OFF_SET_VAR_DG(ID) - 1
+                DSEND_BUF(idum1) = SOL(idum)
+              endif
+            enddo
+          endif
+        endif
+      enddo 
+
+! COMMUNICATION 
+      call MPI_ALLREDUCE
+     &   (
+     &   DSEND_BUF, DRECV_BUF, MD%NB_TOT_DDL_DG_SHARE, MPI_DOUBLE,  
+     &   MPI_SUM, MPI_COMM_WORLD, err
+     &   )
+
+! ON COPIE DANS ShareDDL
+      do i = 1, MD%NB_TOT_DDL_DG_SHARE
+        ShareDDL(i) = DRECV_BUF(i)
+      enddo 
+
+! SI LE BUFFER DEVIENT TROP GRAND, ON PEUT INSERER LE MPI_ALLREDUCE
+! DANS LA BOUCLE EN CHANGEANT MD%NB_TOT_DDL_DG_SHARE PAR 
+! MD%NB_DDL_P*_DG_SHARE. EN S'ASSURANT D'INSERER LES VALEURS A LA 
+! BONNE PLACE DANS LE VECTEUR. 
+
+! NULLIFY 
+      nullify(varNumbr)
+
+      err=OK()
+      end subroutine DG_FILL_COMM_DDL
+!======================================================================!
+!                                                                      !
+!======================================================================!   
+      integer function getMeshNbDdlDGShare(MD, err)
+      implicit none 
+! ARGUMENTS
+      type(MeshData), intent(in)                   :: MD
+      integer, intent(out)                         :: err
+      
+! VERIFICATION
+      if(.not. MD%INITIALIZED)then
+         getMeshNbDdlDGShare = 0
+
+         err = FAILURE()
+         call WriteErrMessage(err,'getMeshNbDdlDGShare')
+         return
+      endif
+
+! PASSAGE DE L'INFO      
+      getMeshNbDdlDGShare = MD%NB_TOT_DDL_DG_SHARE
+      
+      err = OK()
+      return 
+      end function getMeshNbDdlDGShare
+!======================================================================!
+!                                                                      !
+!======================================================================!
 !     AJOUTER TOUTE FONCTION OU ROUTINE APPELEE DE L'EXTERIEUR
 !     BREF, CA DOIT COMPILER SI ON REMPLACE MESH.F90 PAR MPIMESH.F90
 !     I.E. USE MeshMod AU LIEU DE USE MESHMOD PARTOUT DANS LE CODE.

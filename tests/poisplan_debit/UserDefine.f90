@@ -47,7 +47,7 @@
 ! CORPS DE LA FONCTION
 
 ! SORTIE
-      if(tag == 28)then
+      if(tag == 3)then
           select case(var)
           case('U1')
              ND = 0.0d0
@@ -63,8 +63,8 @@
           end select
        endif 
 
-! COTES
-      if(tag == 15)then
+! DESSOUS/DESSUS
+      if(tag == 1)then
          select case(var)
          case('U1')
             ND = vTop
@@ -80,7 +80,7 @@
          end select
       endif 
 
-      if(tag == 23)then
+      if(tag == 2)then
          select case(var)
          case('U1')
             ND = 0.0d0
@@ -96,8 +96,8 @@
          end select
       endif 
 
-! DESSUS/DESSOUS
-      if(tag == 19 .or. tag == 27) then 
+! COTES
+      if(tag == 5 .or. tag == 6) then 
          select case(var)
          case('U1')
             ND = 0.0d0
@@ -246,7 +246,7 @@
       Debit = 0.0d0
       N = (/0.0d0, 0.0d0, 0.0d0/)
       
-      if(tag==6)then
+      if(tag==3)then
          Debit = -(1.0d0/24.0d0)*dpdx+(1.0d0/4.0d0)*vTop
          N     = (/1.0d0, 0.0d0, 0.0d0/)
          flag  = 1
