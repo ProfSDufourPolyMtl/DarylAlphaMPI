@@ -4976,6 +4976,9 @@ CONTRAITES DE COURRANTS
          if(MP%SD%OptVar(1))then 
             call DZEROS(4*GLBnbElement, MP%SD%DSEND_BUF)
             do e = 1, nbElement
+! RECUPERATION DU MATERIAUX
+               ElTag = getMeshElTag(MP%SD%MD, e, err)
+
                call  OptVarSetup(MP, e, SOL, err)
 ! MULTIFLUIDE 
                do i = 1, MP%SD%nbFluid
@@ -5077,6 +5080,9 @@ CONTRAITES DE COURRANTS
          if(MP%SD%OptVar(3))then 
             call DZEROS(4*GLBnbElement, MP%SD%DSEND_BUF)
             do e = 1, nbElement
+! RECUPERATION DU MATERIAUX
+               ElTag = getMeshElTag(MP%SD%MD, e, err)
+
                call  OptVarSetup(MP, e, SOL, err)
 ! MULTIFLUIDE 
                do i = 1, MP%SD%nbFluid
@@ -5461,6 +5467,9 @@ CONTRAITES DE COURRANTS
          if(MP%SD%OptVar(12))then 
             call DZEROS(4*GLBnbElement, MP%SD%DSEND_BUF)
             do e = 1, nbElement
+! RECUPERATION DU MATERIAUX
+               ElTag = getMeshElTag(MP%SD%MD, e, err)
+
                call  OptVarSetup(MP, e, SOL, err)
 ! MULTIFLUIDE 
                do i = 1, MP%SD%nbFluid
@@ -5566,6 +5575,9 @@ CONTRAITES DE COURRANTS
          if(MP%SD%OptVar(14))then 
             call DZEROS(4*GLBnbElement, MP%SD%DSEND_BUF)
             do e = 1, nbElement
+! RECUPERATION DU MATERIAUX
+               ElTag = getMeshElTag(MP%SD%MD, e, err)
+
                call  OptVarSetup(MP, e, SOL, err)
 ! INTERPOLATION DE LA COURBURE (J'UTILISE LA PREMIERE COMPOSANTE DU
 ! VECTEUR POUR FAIRE CA. CA EVITE D'ALLOUER....) 
@@ -5624,6 +5636,9 @@ CONTRAITES DE COURRANTS
          if(MP%SD%OptVar(15))then 
             call DZEROS(4*GLBnbElement, MP%SD%DSEND_BUF)
             do e = 1, nbElement
+! RECUPERATION DU MATERIAUX
+               ElTag = getMeshElTag(MP%SD%MD, e, err)
+
                call  OptVarSetup(MP, e, SOL, err)
                
 ! INTERPOLATION DE LA FORCE CAPILLAIRE
@@ -5681,6 +5696,9 @@ CONTRAITES DE COURRANTS
          if(MP%SD%OptVar(16))then 
             call DZEROS(4*GLBnbElement, MP%SD%DSEND_BUF)
             do e = 1, nbElement
+! RECUPERATION DU MATERIAUX
+               ElTag = getMeshElTag(MP%SD%MD, e, err)
+
                call  OptVarSetup(MP, e, SOL, err)
                
 ! INTERPOLATION DE LA FORCE CAPILLAIRE
@@ -5738,6 +5756,9 @@ CONTRAITES DE COURRANTS
          if(MP%SD%OptVar(17))then 
             call DZEROS(4*GLBnbElement, MP%SD%DSEND_BUF)
             do e = 1, nbElement
+! RECUPERATION DU MATERIAUX
+               ElTag = getMeshElTag(MP%SD%MD, e, err)
+
                call  OptVarSetup(MP, e, SOL, err)
                
 ! INTERPOLATION DE LA FORCE CAPILLAIRE
@@ -5796,6 +5817,9 @@ CONTRAITES DE COURRANTS
          if(MP%SD%OptVar(18))then 
             call DZEROS(4*GLBnbElement, MP%SD%DSEND_BUF)
             do e = 1, nbElement
+! RECUPERATION DU MATERIAUX
+               ElTag = getMeshElTag(MP%SD%MD, e, err)
+
                call  OptVarSetup(MP, e, SOL, err)
 ! MULTIFLUIDE 
                do i = 1, MP%SD%nbFluid
@@ -5853,6 +5877,9 @@ CONTRAITES DE COURRANTS
          if(MP%SD%OptVar(19))then 
             call DZEROS(4*GLBnbElement, MP%SD%DSEND_BUF)
             do e = 1, nbElement
+! RECUPERATION DU MATERIAUX
+               ElTag = getMeshElTag(MP%SD%MD, e, err)
+
                call  OptVarSetup(MP, e, SOL, err)
 ! MULTIFLUIDE 
                do i = 1, MP%SD%nbFluid
@@ -6063,6 +6090,9 @@ CONTRAITES DE COURRANTS
          if(MP%SD%OptVar(24))then   
             call DZEROS(4*GLBnbElement, MP%SD%DSEND_BUF)
             do e = 1, nbElement
+! RECUPERATION DU MATERIAUX
+               ElTag = getMeshElTag(MP%SD%MD, e, err)
+
                call  OptVarSetup(MP, e, SOL, err) 
 ! MULTIFLUIDE 
                do i = 1, MP%SD%nbFluid
@@ -6073,10 +6103,10 @@ CONTRAITES DE COURRANTS
      &           )
                enddo 
                
-               if(idum > 0)then
+               if(nbF > 0)then
                   call PseudoConcMerge
      &            (
-     &            MP%SD%nbQuad3D, MP%TR%FHatk, idum, MP%FD%etak
+     &            MP%SD%nbQuad3D, MP%TR%FHatk, nbF, MP%FD%etak
      &            )
                endif
             
@@ -6118,6 +6148,9 @@ CONTRAITES DE COURRANTS
          if(MP%SD%OptVar(25))then   
             call DZEROS(4*GLBnbElement, MP%SD%DSEND_BUF)
             do e = 1, nbElement
+! RECUPERATION DU MATERIAUX
+               ElTag = getMeshElTag(MP%SD%MD, e, err)
+
                call  OptVarSetup(MP, e, SOL, err) 
 ! MULTIFLUIDE 
                do i = 1, MP%SD%nbFluid
@@ -6128,10 +6161,10 @@ CONTRAITES DE COURRANTS
      &           )
                enddo 
                
-               if(idum > 0)then
+               if(nbF > 0)then
                   call PseudoConcMerge
      &            (
-     &            MP%SD%nbQuad3D, MP%TR%FHatk, idum, MP%FD%lambdak
+     &            MP%SD%nbQuad3D, MP%TR%FHatk, nbF, MP%FD%lambdak
      &            )
                endif
             
