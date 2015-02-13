@@ -66,3 +66,20 @@ Problem test : pois3fluidsDG
 La distance entre les iter_00 est 0.0.
 La distance entre les iter_01 est 0.0.
 
+Problem test : laplace
+La distance entre les iter_0 est 0.0.
+La distance entre les iter_1 est 0.0.
+
+Problem test : poisVisco
+La distance entre les iter_00 est 0.0.
+La distance entre les iter_01 est 0.0.
+
+Problem test : poisViscoDG
+La distance entre les iter_00 est 0.0.
+La distance entre les iter_01 est 0.0.
+
+Problem test : poisViscoUnstdDG
+La distance entre les iter_0 est 0.0.
+La distance entre les iter_1 est 0.0.
+La distance entre les iter_2 est 0.0.
+

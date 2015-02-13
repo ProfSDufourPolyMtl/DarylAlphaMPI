@@ -36,6 +36,18 @@
 
 ! COEFFICIENT DE DILATATION THERMIQUE
       type(PhysicalQuantity), dimension(:,:), pointer ::FD_ALPHA=>NULL()
+
+! VISCOSITE ELASTIQUE
+      type(PhysicalQuantity), dimension(:,:),pointer ::FD_ETA   =>NULL()
+
+! TEMPS DE RELAXATION
+      type(PhysicalQuantity), dimension(:,:),pointer ::FD_LAMBDA=>NULL()
+
+! COEFFICIENT ADIMENSIONNEL MODELE PTT
+      type(PhysicalQuantity), dimension(:,:),pointer ::FD_EPS   =>NULL()
+
+! COEFFICIENT ADIMENSIONNEL MODELE GIESEKUS
+      type(PhysicalQuantity), dimension(:,:),pointer ::FD_VALPHA=>NULL()
       
 ! ENERGIE/CHALEUR (FOURIER)
 ! CHALEUR SPECIFIQUE
@@ -99,6 +111,11 @@
       if(err==0) allocate(PD%FD_RHO(nbFluid,nbDomain), stat=err)  
       if(err==0) allocate(PD%FD_GAMMA(nbFluid,nbDomain), stat=err)
       if(err==0) allocate(PD%FD_ALPHA(nbFluid,nbDomain), stat=err)
+
+      if(err==0) allocate(PD%FD_ETA(nbFluid,nbDomain), stat=err)  
+      if(err==0) allocate(PD%FD_LAMBDA(nbFluid,nbDomain), stat=err) 
+      if(err==0) allocate(PD%FD_EPS(nbFluid,nbDomain), stat=err)
+      if(err==0) allocate(PD%FD_VALPHA(nbFluid,nbDomain), stat=err)
       
       if(err==0) allocate(PD%HT_CV(nbFluid,nbDomain), stat=err)
       if(err==0) allocate(PD%HT_CK(nbFluid,nbDomain), stat=err)
@@ -129,6 +146,19 @@
 
             PD%FD_ALPHA(Fluid,Domain)%PQType                = 'CONSTANT'
             PD%FD_ALPHA(Fluid,Domain)%PQParam(1:MAXPARAM)   = 1.0d0
+         
+            PD%FD_ETA(Fluid,Domain)%PQType                  = 'CONSTANT'
+            PD%FD_ETA(Fluid,Domain)%PQParam(1:MAXPARAM)     = 1.0d0
+            
+            PD%FD_LAMBDA(Fluid,Domain)%PQType               = 'CONSTANT'
+            PD%FD_LAMBDA(Fluid,Domain)%PQParam(1:MAXPARAM)  = 1.0d0
+            
+            PD%FD_EPS(Fluid,Domain)%PQType                  = 'CONSTANT'
+            PD%FD_EPS(Fluid,Domain)%PQParam(1:MAXPARAM)     = 1.0d0
+
+            PD%FD_VALPHA(Fluid,Domain)%PQType               = 'CONSTANT'
+            PD%FD_VALPHA(Fluid,Domain)%PQParam(1:MAXPARAM)  = 1.0d0
+              
               
             PD%HT_CV(Fluid,Domain)%PQType                   = 'CONSTANT'
             PD%HT_CV(Fluid,Domain)%PQParam(1:MAXPARAM)      = 1.0d0
@@ -215,6 +245,26 @@
       case('FD_ALPHA')
          PD%FD_ALPHA(Fluid,Domain)%PQType    = trim(PQType)
          PD%FD_ALPHA(Fluid,Domain)%PQParam   = PQParam(1:MAXPARAM)
+
+! LA VISCOSITE ELASTIQUE
+      case('FD_ETA')         
+         PD%FD_ETA(Fluid,Domain)%PQType      = trim(PQType)
+         PD%FD_ETA(Fluid,Domain)%PQParam     = PQParam(1:MAXPARAM)
+   
+! LE TEMPS DE RELAXATION
+      case('FD_LAMBDA')
+         PD%FD_LAMBDA(Fluid,Domain)%PQType   = trim(PQType)
+         PD%FD_LAMBDA(Fluid,Domain)%PQParam  = PQParam(1:MAXPARAM)
+         
+! COEFFICIENT ADIMENSIONNEL MODELE PTT
+      case('FD_EPS')
+         PD%FD_EPS(Fluid,Domain)%PQType      = trim(PQType)
+         PD%FD_EPS(Fluid,Domain)%PQParam     = PQParam(1:MAXPARAM)
+
+! COEFFICIENT ADIMENSIONNEL MODELE GIESEKUS
+      case('FD_VALPHA')
+         PD%FD_VALPHA(Fluid,Domain)%PQType   = trim(PQType)
+         PD%FD_VALPHA(Fluid,Domain)%PQParam  = PQParam(1:MAXPARAM)
       
 ! CHALEUR SPECIFIQUE
       case('HT_CV')         
@@ -268,7 +318,11 @@
       deallocate(PD%FD_MU)
       deallocate(PD%FD_RHO)   
       deallocate(PD%FD_GAMMA)
-      deallocate(PD%FD_ALPHA)
+      deallocate(PD%FD_ALPHA)     
+      deallocate(PD%FD_ETA)
+      deallocate(PD%FD_LAMBDA)   
+      deallocate(PD%FD_EPS)
+      deallocate(PD%FD_VALPHA)
       deallocate(PD%HT_CV)
       deallocate(PD%HT_CK)
       deallocate(PD%EM_MU)
@@ -278,6 +332,10 @@
       nullify(PD%FD_RHO) 
       nullify(PD%FD_GAMMA)
       nullify(PD%FD_ALPHA)
+      nullify(PD%FD_ETA)
+      nullify(PD%FD_LAMBDA) 
+      nullify(PD%FD_EPS)
+      nullify(PD%FD_VALPHA)
       nullify(PD%HT_CV)
       nullify(PD%HT_CK)
       nullify(PD%EM_MU)
@@ -1343,6 +1401,254 @@
       NORM2 = DSQRT(V(1)*V(1) + V(2)*V(2) + V(3)*V(3))
       return 
       end function NORM2
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine ElasticViscosity(PD, n, Fluid, Domain, etak, err)
+      implicit none
+! ARGUMENTS
+      type(PhysicsData), intent(inout)                :: PD
+      integer, intent(in)                             :: n
+      integer, intent(in)                             :: Fluid
+      integer, intent(in)                             :: Domain
+      double precision, dimension(:), intent(out)     :: etak
+      integer, intent(out)                            :: err 
+
+! VARIABLE(S)
+      integer                                   :: k
+      character(len=CST_BUFFLEN)                :: from
+      
+! INITIALISATION
+      from  = 'Elastic viscosity'
+
+! VERIFICATION
+      if(.not. PD%INITIALIZED)then
+         err = FAILURE()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+      if(Domain <= 0 .or. Fluid <= 0)then 
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+
+      if(Domain > PD%nbDomain .or. Fluid > PD%nbFluid)then 
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+      if(Fluid <= 0 .and. PD%nbFluid > 0)then
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+! EVALUATION DE LA DENSITE AU POINT DE GAUSS DESIRE
+      select case(trim(PD%FD_ETA(Fluid,Domain)%PQType))
+      case('CONSTANT')
+         do k = 1, n
+            etak(k) = PD%FD_ETA(Fluid,Domain)%PQParam(1)
+         enddo 
+         err = OK()
+
+      case default 
+         err  = INVALID_ARG_ERR()
+         call WriteErrMessage(err, from)
+         return
+      end select
+
+      err = OK()
+      return 
+      end subroutine ElasticViscosity
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine TimeRelaxation(PD, n, Fluid, Domain, lambdak, err)
+      implicit none
+! ARGUMENTS
+      type(PhysicsData), intent(inout)                :: PD
+      integer, intent(in)                             :: n
+      integer, intent(in)                             :: Fluid
+      integer, intent(in)                             :: Domain
+      double precision, dimension(:), intent(out)     :: lambdak
+      integer, intent(out)                            :: err 
+
+! VARIABLE(S)
+      integer                                   :: k
+      character(len=CST_BUFFLEN)                :: from
+      
+! INITIALISATION
+      from  = 'Time relaxation'
+
+! VERIFICATION
+      if(.not. PD%INITIALIZED)then
+         err = FAILURE()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+      if(Domain <= 0 .or. Fluid <= 0)then 
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+
+      if(Domain > PD%nbDomain .or. Fluid > PD%nbFluid)then 
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+      if(Fluid <= 0 .and. PD%nbFluid > 0)then
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+! EVALUATION DE LA DENSITE AU POINT DE GAUSS DESIRE
+      select case(trim(PD%FD_LAMBDA(Fluid,Domain)%PQType))
+      case('CONSTANT')
+         do k = 1, n
+            lambdak(k) = PD%FD_LAMBDA(Fluid,Domain)%PQParam(1)
+         enddo 
+         err = OK()
+
+      case default 
+         err  = INVALID_ARG_ERR()
+         call WriteErrMessage(err, from)
+         return
+      end select
+
+      err = OK()
+      return 
+      end subroutine TimeRelaxation
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine PTTCoefficient(PD, n, Fluid, Domain, epsk, err)
+      implicit none
+! ARGUMENTS
+      type(PhysicsData), intent(inout)                :: PD
+      integer, intent(in)                             :: n
+      integer, intent(in)                             :: Fluid
+      integer, intent(in)                             :: Domain
+      double precision, dimension(:), intent(out)     :: epsk
+      integer, intent(out)                            :: err 
+
+! VARIABLE(S)
+      integer                                   :: k
+      character(len=CST_BUFFLEN)                :: from
+      
+! INITIALISATION
+      from  = 'PTT coefficient'
+
+! VERIFICATION
+      if(.not. PD%INITIALIZED)then
+         err = FAILURE()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+      if(Domain <= 0 .or. Fluid <= 0)then 
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+
+      if(Domain > PD%nbDomain .or. Fluid > PD%nbFluid)then 
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+      if(Fluid <= 0 .and. PD%nbFluid > 0)then
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+! EVALUATION DE LA DENSITE AU POINT DE GAUSS DESIRE
+      select case(trim(PD%FD_EPS(Fluid,Domain)%PQType))
+      case('CONSTANT')
+         do k = 1, n
+            epsk(k) = PD%FD_EPS(Fluid,Domain)%PQParam(1)
+         enddo 
+         err = OK()
+
+      case default 
+         err  = INVALID_ARG_ERR()
+         call WriteErrMessage(err, from)
+         return
+      end select
+
+      err = OK()
+      return 
+      end subroutine PTTCoefficient
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine GiesekusCoefficient(PD, n, Fluid, Domain, valphak, err)
+      implicit none
+! ARGUMENTS
+      type(PhysicsData), intent(inout)                :: PD
+      integer, intent(in)                             :: n
+      integer, intent(in)                             :: Fluid
+      integer, intent(in)                             :: Domain
+      double precision, dimension(:), intent(out)     :: valphak
+      integer, intent(out)                            :: err 
+
+! VARIABLE(S)
+      integer                                   :: k
+      character(len=CST_BUFFLEN)                :: from
+      
+! INITIALISATION
+      from  = 'Giesekus coefficient'
+
+! VERIFICATION
+      if(.not. PD%INITIALIZED)then
+         err = FAILURE()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+      if(Domain <= 0 .or. Fluid <= 0)then 
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+
+      if(Domain > PD%nbDomain .or. Fluid > PD%nbFluid)then 
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+      if(Fluid <= 0 .and. PD%nbFluid > 0)then
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+! EVALUATION DE LA DENSITE AU POINT DE GAUSS DESIRE
+      select case(trim(PD%FD_VALPHA(Fluid,Domain)%PQType))
+      case('CONSTANT')
+         do k = 1, n
+            valphak(k) = PD%FD_VALPHA(Fluid,Domain)%PQParam(1)
+         enddo 
+         err = OK()
+
+      case default 
+         err  = INVALID_ARG_ERR()
+         call WriteErrMessage(err, from)
+         return
+      end select
+
+      err = OK()
+      return 
+      end subroutine GiesekusCoefficient
 !======================================================================!
 !                                                                      !
 !======================================================================!

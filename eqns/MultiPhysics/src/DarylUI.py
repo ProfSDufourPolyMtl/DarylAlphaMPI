@@ -197,6 +197,18 @@ class DarylDisplay:
 		self.FD_Boussinesq      = dataFile.readline().replace ( "\n", "" )
 		self.FD_BoussRefTemp    = dataFile.readline().replace ( "\n", "" )
 		self.A29                = dataFile.readline().replace ( "\n", "" )
+		self.A30                = dataFile.readline().replace ( "\n", "" )
+		self.A31                = dataFile.readline().replace ( "\n", "" )
+		self.A32                = dataFile.readline().replace ( "\n", "" )
+		self.A33                = dataFile.readline().replace ( "\n", "" )
+		self.A34                = dataFile.readline().replace ( "\n", "" )
+		self.A35                = dataFile.readline().replace ( "\n", "" )
+		self.FD_Viscoel         = dataFile.readline().replace ( "\n", "" )
+		self.VE_SUPG            = dataFile.readline().replace ( "\n", "" )
+		self.VE_DG              = dataFile.readline().replace ( "\n", "" )
+		self.VE_alpha           = dataFile.readline().replace ( "\n", "" )
+		self.OptVar24           = dataFile.readline().replace ( "\n", "" )
+		self.OptVar25           = dataFile.readline().replace ( "\n", "" )
 
 # IMPRESSION DU FICHIER DATA
 	def printDataFile(self):
@@ -338,6 +350,18 @@ class DarylDisplay:
 		dataFile.write(self.FD_Boussinesq.strip().upper()+'\n')
 		dataFile.write(self.FD_BoussRefTemp.strip().upper()+'\n')
 		dataFile.write(self.A29.strip().upper()+'\n')
+		dataFile.write(self.A30.strip().upper()+'\n')
+		dataFile.write(self.A31.strip().upper()+'\n')
+		dataFile.write(self.A32.strip().upper()+'\n')
+		dataFile.write(self.A33.strip().upper()+'\n')
+		dataFile.write(self.A34.strip().upper()+'\n')
+		dataFile.write(self.A35.strip().upper()+'\n')
+		dataFile.write(self.FD_Viscoel.strip().upper()+'\n')
+		dataFile.write(self.VE_SUPG.strip().upper()+'\n')
+		dataFile.write(self.VE_DG.strip().upper()+'\n')
+		dataFile.write(self.VE_alpha.strip().upper()+'\n')
+		dataFile.write(self.OptVar24.strip().upper()+'\n')
+		dataFile.write(self.OptVar25.strip().upper()+'\n')
 
 		dataFile.close()
 			
@@ -381,6 +405,9 @@ class DarylDisplay:
 		self.FD_External_CheckBox=urwid.CheckBox("   Force externe", self.FD_External.upper()=='.TRUE.', False, on_state_change=self.set_FD_External_event)
 		self.FD_External_CheckBox=urwid.AttrWrap(self.FD_External_CheckBox, 'checkbox', 'checkbox')
 		
+		self.FD_Viscoel_CheckBox=urwid.CheckBox("   Viscoelastique", self.FD_Viscoel.upper()=='.TRUE.', False, on_state_change=self.set_FD_Viscoel_event)
+		self.FD_Viscoel_CheckBox=urwid.AttrWrap(self.FD_Viscoel_CheckBox, 'checkbox', 'checkbox')
+		
 		pile1 = urwid.Pile([
 		self.FD_Stokes_CheckBox, 
 		self.FD_Convection_CheckBox, 
@@ -391,7 +418,8 @@ class DarylDisplay:
 		self.FD_Coriolis_CheckBox, 
 		self.FD_CapForce_CheckBox, 
 		self.FD_Lorentz_CheckBox, 
-		self.FD_External_CheckBox],
+		self.FD_External_CheckBox, 
+		self.FD_Viscoel_CheckBox],
 		focus_item=0)
 		
 # EQUATION DE LA CHALEUR
@@ -516,6 +544,12 @@ class DarylDisplay:
 		else:
 			self.FD_External = '.FALSE.'
 			
+	def set_FD_Viscoel_event(self, rb, state):
+		if state:
+			self.FD_Viscoel = '.TRUE.'
+		else:
+			self.FD_Viscoel = '.FALSE.'
+			
 	
 				
 	def set_HT_EquatioFD_event(self, rb, state):
@@ -591,22 +625,38 @@ class DarylDisplay:
 #======================================================================#
 	def Elements_Settings(self):
 		NSEL=[];
+		VIEL=[];
 		HTEL=[];
 		TREL=[];
 		EMEL=[];
 # EQUATIONS DE NAVIER-STOKES
 		elementTitle=urwid.Text( [('title',"ELEMENTS")])
+		StokesElementTitle=urwid.Text( [('warning',"   U-P")])
 		self.FD_Element1 = self.create_radio_button(NSEL, 'P2+P1', self.FD_Element=='P2+P1', self.FD_element_event)
 		self.FD_Element2 = self.create_radio_button(NSEL, 'P2P1', self.FD_Element=='P2P1', self.FD_element_event)
 		self.FD_Element3 = self.create_radio_button(NSEL, 'P1+P0', self.FD_Element=='P1+P0', self.FD_element_event)
 		self.FD_Element4 = self.create_radio_button(NSEL, 'MINI', self.FD_Element=='MINI', self.FD_element_event)
+		ViscoelElementTitle=urwid.Text( [('warning',"  Tau")])
+		TiretTitle=urwid.Text( [('subtitle',"   -")])
+		VEElementTitle1=urwid.Text( [('subtitle',"  P1")])
+		VEElementTitle2=urwid.Text( [('subtitle',"  P2")])
 		
 		pile1 = urwid.Pile([
+		StokesElementTitle,
 		self.FD_Element4, 
 		self.FD_Element3, 
 		self.FD_Element2, 
 		self.FD_Element1],
-		focus_item=0)
+		focus_item=1)
+
+		pile11 = urwid.Pile([
+		ViscoelElementTitle,
+		TiretTitle,
+		TiretTitle,
+		VEElementTitle1,
+		VEElementTitle2])
+
+		output1 = urwid.Columns([pile1, pile11], 0, focus_column=0)
 		
 		
 # EQUATION DE LA CHALEUR 
@@ -632,13 +682,15 @@ class DarylDisplay:
 		focus_item=1)
 		
 # EQUATION DE MAXWELL
+		EM_Element_Warning=urwid.Text( [('warning',"   H")])
 		self.EM_Element1 = self.create_radio_button(EMEL, 'N1', self.EM_Element=='N1', self.EM_element_event)
 		
 		pile4 = urwid.Pile([
+		EM_Element_Warning,
 		self.EM_Element1],
-		focus_item=0)
+		focus_item=1)
 		
-		output = urwid.Columns([pile1, pile2, pile3, pile4], 0, focus_column=0)
+		output = urwid.Columns([output1, pile2, pile3, pile4], 0, focus_column=0)
 		return output
 		
 
@@ -646,6 +698,10 @@ class DarylDisplay:
 	def FD_element_event(self, rb, state):
 		if state:
 			self.FD_Element = rb.get_label()
+
+	def VE_element_event(self, rb, state):
+		if state:
+			self.VE_Element = rb.get_label()
 		
 	def HT_element_event(self, rb, state):
 		if state:
@@ -663,8 +719,20 @@ class DarylDisplay:
 # OPTIONS DES EQUATIONS
 	def Equations_Options_Settings(self):
 # EQUATIONS DE NAVIER-STOKES
+		VEMD = []
 		FD_BoussRefTemp = self.create_edit("Approx. de Boussinesq temp. de ref.     : ", self.FD_BoussRefTemp, self.edit_FD_BoussRefTemp_event)
-
+		ViscoElTitle    = urwid.Text( [('warning',"Viscoelasticite")])
+		VEStabTitle 	= urwid.Text( [('subtitle',"Stabilisation")])
+		self.VE_SUPG_CheckBox=urwid.CheckBox("SUPG", self.VE_SUPG.upper()=='.TRUE.', False, on_state_change=self.set_VE_SUPG_event)
+		VEDGTitle 		= urwid.Text( [('subtitle',"Methode DG")])
+		self.VE_DG_CheckBox=urwid.CheckBox("DG", self.VE_DG.upper()=='.TRUE.', False, on_state_change=self.set_VE_DG_event)
+		VEParamTitle    = urwid.Text( [('subtitle',"Parametre (DVESS):")])
+		VE_alpha        = self.create_edit("alpha            : ", self.VE_alpha, self.edit_VE_alpha_event)
+		VEModelTitle    = urwid.Text( [('subtitle',"Modele")])
+		self.VE_MODEL1  = self.create_radio_button(VEMD, 'MAXWELL', self.FD_Viscoel_Model =='MAXWELL', self.FD_Viscoel_Model_event)
+		self.VE_MODEL2  = self.create_radio_button(VEMD, 'OLDROYD-B', self.FD_Viscoel_Model =='OLDROYD-B', self.FD_Viscoel_Model_event)
+		self.VE_MODEL3  = self.create_radio_button(VEMD, 'PHAN-TIEN-TANNER', self.FD_Viscoel_Model =='PHAN-TIEN-TANNER', self.FD_Viscoel_Model_event)
+		self.VE_MODEL4  = self.create_radio_button(VEMD, 'GIESEKUS', self.FD_Viscoel_Model =='GIESEKUS', self.FD_Viscoel_Model_event)
 # EQUATION DE LA CHALEUR
 
 # EQUATION DE TRANSPORT
@@ -699,7 +767,7 @@ class DarylDisplay:
 		
 		EM_eps = self.create_edit("    eps : ", self.EM_eps, self.edit_EM_eps_event)
 		
-		pile1 = urwid.Pile([FD_BoussRefTemp],focus_item=0)
+		pile1 = urwid.Pile([FD_BoussRefTemp, BlankTitle, ViscoElTitle,BlankTitle,VEStabTitle,self.VE_SUPG_CheckBox,BlankTitle,VEDGTitle,self.VE_DG_CheckBox,BlankTitle,VEParamTitle, VE_alpha, BlankTitle,VEModelTitle,self.VE_MODEL1,self.VE_MODEL2,self.VE_MODEL3,self.VE_MODEL4],focus_item=0)
 		pile3 = urwid.Pile([StabTitle, self.TR_SUPG_CheckBox, BlankTitle, DGTitle, self.TR_DG_CheckBox, BlankTitle, self.TR_DG_SL_CheckBox, self.TR_DG_SL_Type1, BlankTitle, ParamTitle, TR_eps, TR_DIFFTOL, TR_NbFluid, BlankTitle, TR_Recovery, SLF, DLF, QF, MR, DL2P], focus_item=4)
 		pile4 = urwid.Pile([self.EM_Mixte_CheckBox, BlankTitle, self.EM_Regularisee_CheckBox, EM_eps], focus_item=0)
 		
@@ -709,6 +777,25 @@ class DarylDisplay:
 # GESTION DES EVENEMENTS
 	def edit_FD_BoussRefTemp_event(self, w, text):
                 self.FD_BoussRefTemp = text
+
+	def set_VE_SUPG_event(self, rb, state):
+		if state:
+			self.VE_SUPG = '.true.'
+		else:
+			self.VE_SUPG = '.false.'
+
+	def set_VE_DG_event(self, rb, state):
+		if state:
+			self.VE_DG = '.true.'
+		else:
+			self.VE_DG = '.false.'
+			
+	def edit_VE_alpha_event(self, w, text):
+                self.VE_alpha = text
+
+	def FD_Viscoel_Model_event(self, rb, state):
+		if state:
+			self.FD_Viscoel_Model  = rb.get_label()
 
 	def set_TR_SUPG_event(self, rb, state):
 		if state:
@@ -770,6 +857,7 @@ class DarylDisplay:
 		A2  = self.create_edit("rho (U grad)U         : ", self.A2, self.edit_A2_event)
 		A3  = self.create_edit("div(mu gamma(U))      : ", self.A3, self.edit_A3_event)
 		A4  = self.create_edit("div(mu_T gamma(U))    : ", self.A4, self.edit_A4_event)
+		A35 = self.create_edit("div(Tij)              : ", self.A35, self.edit_A35_event)
 		A5  = self.create_edit("grad(P)               : ", self.A5, self.edit_A5_event)               
 		A6  = self.create_edit("force de gravite      : ", self.A6, self.edit_A6_event)
 		A29  = self.create_edit("force de Boussinesq   : ", self.A29, self.edit_A29_event)
@@ -779,12 +867,18 @@ class DarylDisplay:
 		A10 = self.create_edit("force de Lorentz      : ", self.A10, self.edit_A10_event)
 		A11 = self.create_edit("force externe         : ", self.A11, self.edit_A11_event)
 		A12 = self.create_edit("div(U)                : ", self.A12, self.edit_A12_event)
+		A30 = self.create_edit("dTij/dt               : ", self.A30, self.edit_A30_event)
+		A31 = self.create_edit("(U grad)Tij           : ", self.A31, self.edit_A31_event)
+		A32 = self.create_edit("grad U Tij+Tij grad U : ", self.A32, self.edit_A32_event)
+		A33 = self.create_edit("modele                : ", self.A33, self.edit_A33_event)
+		A34 = self.create_edit("eta gamma(U)          : ", self.A34, self.edit_A34_event)
 		
 		pile1 = urwid.Pile([
 		A1, 
 		A2, 
 		A3, 
-		A4,
+		A4, 
+		A35,
 		A5, 
 		A6,
 		A29, 
@@ -793,7 +887,12 @@ class DarylDisplay:
 		A9, 
 		A10, 
 		A11,
-		A12],
+		A12, 
+		A30,
+		A31, 
+		A32, 
+		A33,
+		A34],
 		focus_item=0)
                 
 # EQUATIONS DE LA CHALEUR 
@@ -934,6 +1033,24 @@ class DarylDisplay:
 
 	def edit_A29_event(self, w, text):
                 self.A29 = text
+
+	def edit_A30_event(self, w, text):
+                self.A30 = text 
+
+	def edit_A31_event(self, w, text):
+                self.A31 = text 
+
+	def edit_A32_event(self, w, text):
+                self.A32 = text 
+
+	def edit_A33_event(self, w, text):
+                self.A33 = text 
+
+	def edit_A34_event(self, w, text):
+                self.A34 = text 
+
+	def edit_A35_event(self, w, text):
+                self.A35 = text
                 
 #======================================================================# 
 	def Print_Option_Settings(self):
@@ -949,6 +1066,8 @@ class DarylDisplay:
 		OptVar8_CheckBox=urwid.CheckBox("Rot(U)_2", self.OptVar8.upper()=='.TRUE.', False, on_state_change=self.set_OptVar8_event)
 		OptVar9_CheckBox=urwid.CheckBox("Rot(U)_3", self.OptVar9.upper()=='.TRUE.', False, on_state_change=self.set_OptVar9_event)
 		OptVar10_CheckBox=urwid.CheckBox("Div(U)", self.OptVar10.upper()=='.TRUE.', False, on_state_change=self.set_OptVar10_event)
+		OptVar24_CheckBox=urwid.CheckBox("Viscosite elastique", self.OptVar24.upper()=='.TRUE.', False, on_state_change=self.set_OptVar24_event)
+		OptVar25_CheckBox=urwid.CheckBox("Temps de relaxation", self.OptVar25.upper()=='.TRUE.', False, on_state_change=self.set_OptVar25_event)
 		
 		pile1 = urwid.Pile([
 		OptVar1_CheckBox, 
@@ -960,7 +1079,10 @@ class DarylDisplay:
 		OptVar7_CheckBox, 
 		OptVar8_CheckBox,
 		OptVar9_CheckBox, 
-		OptVar10_CheckBox],
+		OptVar10_CheckBox,
+		OptVar24_CheckBox, 
+		OptVar25_CheckBox
+		],
 		focus_item=0)
 		
 # EQUATIONS DE LA CHALEUR
@@ -1146,6 +1268,18 @@ class DarylDisplay:
 			self.OptVar23 = '.TRUE.'	
 		else:
 			self.OptVar23 = '.FALSE.'
+			
+	def set_OptVar24_event(self, rb, state):
+		if state:
+			self.OptVar24 = '.TRUE.'	
+		else:
+			self.OptVar24 = '.FALSE.'
+			
+	def set_OptVar25_event(self, rb, state):
+		if state:
+			self.OptVar25 = '.TRUE.'	
+		else:
+			self.OptVar25 = '.FALSE.'
 			
 			
 # ACTIVATION DE L'INTEGRATION EN TEMPS ET CHOIS DES SCHEMAS
@@ -1560,10 +1694,11 @@ class DarylDisplay:
 	def initialize(self):
 		self.FD_Stokes       = '.FALSE.'
 		self.FD_Element         = 'MINI'
+		self.VE_Element         = 'P1'
 		self.FD_Gravity         = '.FALSE.'
 		self.FD_Convection      = '.FALSE.'
 		self.FD_Viscoel         = '.FALSE.'
-		self.FD_Viscoel_Model   = 'NONE'
+		self.FD_Viscoel_Model   = 'MAXWELL'
 		self.FD_Viscoel_Form    = 'NONE'
 		self.FD_Centrifugal     = '.FALSE.'
 		self.FD_Coriolis        = '.FALSE.'
@@ -1690,7 +1825,19 @@ class DarylDisplay:
 
 		self.FD_Boussinesq      = '.FALSE.'
 		self.FD_BoussRefTemp    = '1.0d0'
-		self.A29                = '1.0d0'		
+		self.A29                = '1.0d0'
+		self.A30                = '1.0d0'
+		self.A31                = '1.0d0'
+		self.A32                = '1.0d0'
+		self.A33                = '1.0d0'
+		self.A34                = '1.0d0'
+		self.A35                = '1.0d0'
+		self.FD_Viscoel         = '.FALSE.'	
+		self.VE_SUPG            = '.TRUE.'
+		self.VE_DG              = '.FALSE.'	
+		self.VE_alpha           = '1.0d0'
+		self.OptVar24           = '.FALSE.'
+		self.OptVar25           = '.FALSE.'		
 		
 		
 #======================================================================#

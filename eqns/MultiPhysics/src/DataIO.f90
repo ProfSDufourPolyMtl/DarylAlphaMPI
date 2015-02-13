@@ -34,7 +34,8 @@
      &  Stokes, FDElType, FDConvection, FDViscoel, FDViscoelModel, 
      &  FDViscoelForm, FDGravity, FDBoussinesq, FDBoussRefTemp, 
      &  FDCentrifugal, FDCoriolis, 
-     &  FDCapForce, FDLorentz, FDExtForce, Heat, HTElType, HTConvection,
+     &  FDCapForce, FDLorentz, FDExtForce, VESUPG, VEDG, DVESSParam, 
+     &  Heat, HTElType, HTConvection,
      &  HTViscDiss, HTJoule, HTExtForce, Transport, TRElType, 
      &  TRExtForce, TRMasse, TRSUPG, TRDG, TRDGSL, TRDGSLType, TReps, 
      &  TRFDIFFTOL, TRrecovery, TRnbFluid, Maxwell, EMElType, EMOhm,   
@@ -61,6 +62,9 @@
       logical, intent(out)                         :: FDCapForce
       logical, intent(out)                         :: FDLorentz
       logical, intent(out)                         :: FDExtForce
+      logical, intent(out)                         :: VESUPG
+      logical, intent(out)                         :: VEDG 
+      double precision, intent(out)                :: DVESSParam
       
       logical, intent(out)                         :: Heat
       character(len=*), intent(out)                :: HTElType
@@ -276,6 +280,19 @@
       read(IOS_DATA, *) FDBoussinesq
       read(IOS_DATA, *) FDBoussRefTemp
       read(IOS_DATA, *) Adim(29)
+
+      read(IOS_DATA, *) Adim(30)
+      read(IOS_DATA, *) Adim(31)
+      read(IOS_DATA, *) Adim(32)
+      read(IOS_DATA, *) Adim(33)
+      read(IOS_DATA, *) Adim(34)
+      read(IOS_DATA, *) Adim(35)
+      read(IOS_DATA, *) FDViscoel
+      read(IOS_DATA, *) VESUPG
+      read(IOS_DATA, *) VEDG 
+      read(IOS_DATA, *) DVESSParam           
+      read(IOS_DATA, *) OptVar(24)           
+      read(IOS_DATA, *) OptVar(25)  
       
       close(IOS_DATA)
 
@@ -464,7 +481,10 @@
       OptVar(20) = OptVar(20) .and. Maxwell
       OptVar(21) = OptVar(21) .and. Maxwell
       OptVar(22) = OptVar(22) .and. Maxwell     
-      OptVar(23) = OptVar(23) .and. Maxwell     
+      OptVar(23) = OptVar(23) .and. Maxwell  
+
+      OptVar(24) = OptVar(24) .and. Stokes .and. FDViscoel
+      OptVar(25) = OptVar(25) .and. Stokes .and. FDViscoel   
       
 ! J'AI MIS LES PRINCIPAUX CAS, IL VA SA DIRE QU'IL FAUDRA CERTAINEMENT
 ! AJOUTER D'AUTRE TEST.

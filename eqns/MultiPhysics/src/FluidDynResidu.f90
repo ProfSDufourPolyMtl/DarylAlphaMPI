@@ -16,9 +16,7 @@
          double precision,dimension(:,:),pointer     :: ETA     =>NULL()
          double precision,dimension(:,:,:),pointer   :: GRADETA =>NULL()
          double precision,dimension(:,:,:,:),pointer :: HESETA  =>NULL()
-         double precision,dimension(:), pointer      :: TAU     =>NULL()
-         double precision,dimension(:,:,:), pointer  :: d       =>NULL() 
-         double precision,dimension(:,:,:), pointer  :: dk      =>NULL() 
+         double precision,dimension(:), pointer      :: TAU     =>NULL() 
          
          logical  :: INITIALIZED = .false.
       end type FDResiduWorkspace
@@ -57,8 +55,6 @@
       if(err==0) allocate(RW%GRADETA(MAXVARDOF,3,MAXQUAD),stat=err)
       if(err==0) allocate(RW%HESETA(MAXVARDOF,3,3,MAXQUAD),stat=err)
       if(err==0) allocate(RW%TAU(MAXQUAD),stat=err)
-      if(err==0) allocate(RW%d(3,3,MAXVARDOF), stat=err)
-      if(err==0) allocate(RW%dk(3,3,MAXQUAD), stat=err)
       
       if(err /= 0) then 
          err = MEMORY_ERR()
@@ -93,8 +89,6 @@
       deallocate(RW%GRADETA)
       deallocate(RW%HESETA)
       deallocate(RW%TAU)
-      deallocate(RW%d)
-      deallocate(RW%dk)
       
       nullify(RW%RESIDU)
       nullify(RW%VRESIDU)
@@ -103,8 +97,6 @@
       nullify(RW%GRADETA)
       nullify(RW%HESETA)
       nullify(RW%TAU)
-      nullify(RW%d)
-      nullify(RW%dk)
      
       RW%INITIALIZED = .false.
       err = OK()
@@ -535,293 +527,298 @@
 !======================================================================!
 !                                                                      !
 !======================================================================!
-!       subroutine FDViscousViscoelasticAlpha
+      subroutine FDViscoelasticDVESS
+     &  (
+     &  RW, ED, U, PhiU, GradPhiU, nbPhiU, Uk, GradUk, GammaUk, 
+     &  nbQuad, weight, jac, DVESSParam, dk, buildMat, diff, elMat, 
+     &  elRHS, err
+     &  )
+      implicit none 
+! ARGUMENT(S)
+      type(FDResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: U
+      double precision, dimension(:,:), intent(in)    :: PhiU
+      double precision, dimension(:,:,:), intent(in)  :: GradPhiU
+      integer, intent(in)                             :: nbPhiU
+      double precision, dimension(:,:), intent(in)    :: Uk
+      double precision, dimension(:,:,:), intent(in)  :: GradUk
+      double precision, dimension(:,:,:), intent(in)  :: GammaUk
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      double precision, intent(in)                    :: DVESSParam
+      double precision, dimension(:,:,:), intent(in)  :: dk 
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err 
+
+! VARIABLE(S)
+      integer                                   :: i            = 0
+      integer                                   :: k            = 0
+      integer                                   :: n            = 0
+      integer                                   :: FINDEX       = 0
+      integer                                   :: LINDEX       = 0
+      integer                                   :: CINDEX       = 0
+      double precision                          :: alpha
+
+! ATTENTION : PAR DEFAUT, LE CHOIX DE ALPHA EST LA VISCOSITE ELASTIQUE 
+!             QUI SEMBLE LE PARAMETRE OPTIMAL POUR LA VITESSE DE 
+!             CONVERGENCE (GUENETTE ET FORTIN, 1994)
+
+! CONSTRUCTION dU TERME VISQUEUX
+      do n = 1, nbPhiU
+         do i=1, 3
+            call DZEROS(3*nbPhiU, RW%VRESIDU(1:3*nbPhiU,i))
+         enddo
+         call DZEROS(3*nbPhiU, RW%RESIDU(1:3*nbPhiU))
+
+         do k= 1, nbQuad
+            alpha = DVESSParam!etaV(k)
+! A11
+            RW%VRESIDU(1:nbPhiU,1) =
+     &      RW%VRESIDU(1:nbPhiU,1) +
+     &      (2.0d0*GradPhiU(n,1,k)*GradPhiU(1:nbPhiU,1,k)+
+     &             GradPhiU(n,2,k)*GradPhiU(1:nbPhiU,2,k)+
+     &             GradPhiU(n,3,k)*GradPhiU(1:nbPhiU,3,k)
+     &      )*weight(k)*alpha
+! A21
+            FINDEX = nbPhiU + 1
+            LINDEX = nbPhiU + nbPhiU
+
+            RW%VRESIDU(FINDEX:LINDEX,1) =
+     &      RW%VRESIDU(FINDEX:LINDEX,1) +
+     &      GradPhiU(n,2,k)*GradPhiU(1:nbPhiU,1,k)*
+     &      weight(k)*alpha
+
+! A31
+            FINDEX = 2*nbPhiU + 1
+            LINDEX = 2*nbPhiU + nbPhiU
+
+            RW%VRESIDU(FINDEX:LINDEX,1) =
+     &      RW%VRESIDU(FINDEX:LINDEX,1) +
+     &      GradPhiU(n,3,k)*GradPhiU(1:nbPhiU,1,k)*
+     &      weight(k)*alpha
+
+! A12
+            RW%VRESIDU(1:nbPhiU,2) =
+     &      RW%VRESIDU(1:nbPhiU,2) +
+     &      GradPhiU(n,1,k)*GradPhiU(1:nbPhiU,2,k)*
+     &      weight(k)*alpha
+
+! A22
+            FINDEX = nbPhiU + 1
+            LINDEX = nbPhiU + nbPhiU
+
+            RW%VRESIDU(FINDEX:LINDEX,2) =
+     &      RW%VRESIDU(FINDEX:LINDEX,2) +
+     &      (      GradPhiU(n,1,k)*GradPhiU(1:nbPhiU,1,k)+
+     &       2.0d0*GradPhiU(n,2,k)*GradPhiU(1:nbPhiU,2,k)+
+     &             GradPhiU(n,3,k)*GradPhiU(1:nbPhiU,3,k)
+     &      )*weight(k)*alpha
+
+! A32
+            FINDEX = 2*nbPhiU + 1
+            LINDEX = 2*nbPhiU + nbPhiU
+
+            RW%VRESIDU(FINDEX:LINDEX,2) =
+     &      RW%VRESIDU(FINDEX:LINDEX,2) +
+     &      GradPhiU(n,3,k)*GradPhiU(1:nbPhiU,2,k)*
+     &      weight(k)*alpha
+
+! A13
+            RW%VRESIDU(1:nbPhiU,3) =
+     &      RW%VRESIDU(1:nbPhiU,3) +
+     &      GradPhiU(n,1,k)*GradPhiU(1:nbPhiU,3,k)*
+     &      weight(k)*alpha
+
+! A23
+            FINDEX = nbPhiU + 1
+            LINDEX = nbPhiU + nbPhiU
+
+            RW%VRESIDU(FINDEX:LINDEX,3) =
+     &      RW%VRESIDU(FINDEX:LINDEX,3) +
+     &      GradPhiU(n,2,k)*GradPhiU(1:nbPhiU,3,k)*
+     &      weight(k)*alpha
+
+! A33
+            FINDEX = 2*nbPhiU + 1
+            LINDEX = 2*nbPhiU + nbPhiU
+
+            RW%VRESIDU(FINDEX:LINDEX,3) =
+     &      RW%VRESIDU(FINDEX:LINDEX,3) +
+     &      (      GradPhiU(n,1,k)*GradPhiU(1:nbPhiU,1,k)+
+     &             GradPhiU(n,2,k)*GradPhiU(1:nbPhiU,2,k)+
+     &       2.0d0*GradPhiU(n,3,k)*GradPhiU(1:nbPhiU,3,k)
+     &      )*weight(k)*alpha
+
+! MEMBRE DE DROITE UNIQUEMENT : ON UTILISE LE TENSEUR DU TAUX DE 
+! DEFORMATION PROJETE
+
+! POUR U1
+            RW%RESIDU(n) = RW%RESIDU(n) +
+     &                     (
+     &      (-2.0d0*alpha*dk(1,1,k))*GradPhiU(n,1,k)+
+     &      (-2.0d0*alpha*dk(1,2,k))*GradPhiU(n,2,k)+
+     &      (-2.0d0*alpha*dk(1,3,k))*GradPhiU(n,3,k)
+     &                     )*weight(k)
+! POUR U2
+            RW%RESIDU(n+nbPhiU) = RW%RESIDU(n+nbPhiU) +
+     &                     (
+     &      (-2.0d0*alpha*dk(2,1,k))*GradPhiU(n,1,k)+
+     &      (-2.0d0*alpha*dk(2,2,k))*GradPhiU(n,2,k)+
+     &      (-2.0d0*alpha*dk(2,3,k))*GradPhiU(n,3,k)
+     &                     )*weight(k)
+! POUR U3
+            RW%RESIDU(n+2*nbPhiU) = RW%RESIDU(n+2*nbPhiU) +
+     &                     (
+     &      (-2.0d0*alpha*dk(3,1,k))*GradPhiU(n,1,k)+
+     &      (-2.0d0*alpha*dk(3,2,k))*GradPhiU(n,2,k)+
+     &      (-2.0d0*alpha*dk(3,3,k))*GradPhiU(n,3,k)
+     &                     )*weight(k)
+        enddo
+
+        RW%VRESIDU(1:3*nbPhiU,1:3) =
+     &  RW%VRESIDU(1:3*nbPhiU,1:3)*ABS(jac)
+
+        if(buildMat) then
+            do i =1, 3
+               CINDEX = (i-1)*nbPhiU + n
+               elMat(1:3*nbPhiU,CINDEX) = 
+     &         elMat(1:3*nbPhiU,CINDEX) + 
+     &         RW%VRESIDU(1:3*nbPhiU,i)
+            enddo
+        endif 
+
+        do i =1, 3
+            CINDEX = (i-1)*nbPhiU + n
+            elRHS(1:3*nbPhiU) = 
+     &      elRHS(1:3*nbPhiU) - 
+     &      RW%VRESIDU(1:3*nbPhiU,i)*U(CINDEX)
+        enddo
+
+        RW%RESIDU(1:3*nbPhiU) = RW%RESIDU(1:3*nbPhiU)*ABS(jac)
+        elRHS(1:3*nbPhiU) = elRHS(1:3*nbPhiU) - RW%RESIDU(1:3*nbPhiU)
+
+      enddo
+
+! TERME A AJOUTER POUR LA DERIVEE NUMERIQUE
+!       call DViscousAlpha
 !      &  (
-!      &  RW, ED, U, PhiU, GradPhiU, nbPhiU, Uk, GradUk, GammaUk, FDmuk, 
-!      &  dFDmuk, nbQuad, weight, jac, etaV, buildMat, diff, elMat, 
-!      &  elRHS, err
+!      &  RW, ED, GradPhiU, nbPhiU, GammaUk, dFDmuk, nbQuad, weight, jac,  
+!      &  etaV, buildMat, diff, elMat, err
 !      &  )
-!       implicit none 
-! ! ARGUMENT(S)
-!       type(FDResiduWorkspace), intent(inout)          :: RW
-!       type(ElementData), intent(in)                   :: ED
-!       double precision, dimension(:), intent(in)      :: U
-!       double precision, dimension(:,:), intent(in)    :: PhiU
-!       double precision, dimension(:,:,:), intent(in)  :: GradPhiU
-!       integer, intent(in)                             :: nbPhiU
-!       double precision, dimension(:,:), intent(in)    :: Uk
-!       double precision, dimension(:,:,:), intent(in)  :: GradUk
-!       double precision, dimension(:,:,:), intent(in)  :: GammaUk
-!       double precision, dimension(:), intent(in)      :: FDmuk
-!       double precision, dimension(:,:), intent(in)    :: dFDmuk
-!       integer, intent(in)                             :: nbQuad
-!       double precision, dimension(:), intent(in)      :: weight
-!       double precision, intent(in)                    :: jac
-!       double precision, dimension(:), intent(in)      :: etaV
-!       logical, intent(in)                             :: buildMat
-!       logical, intent(in)                             :: diff
-!       double precision, dimension(:,:), intent(inout) :: elMat
-!       double precision, dimension(:), intent(inout)   :: elRHS
-!       integer, intent(out)                            :: err 
-! 
-! ! VARIABLE(S)
-!       integer                                   :: i            = 0
-!       integer                                   :: k            = 0
-!       integer                                   :: n            = 0
-!       integer                                   :: FINDEX       = 0
-!       integer                                   :: LINDEX       = 0
-!       integer                                   :: CINDEX       = 0
-!       double precision                          :: alpha
-! 
-! ! ATTENTION : PAR DEFAUT, LE CHOIX DE ALPHA EST LA VISCOSITE ELASTIQUE 
-! !             QUI SEMBLE LE PARAMETRE OPTIMAL POUR LA VITESSE DE 
-! !             CONVERGENCE (GUENETTE ET FORTIN, 1994)
-! 
-! ! CONSTRUCTION dU TERME VISQUEUX
-!       do n = 1, nbPhiU
-!          do i=1, 3
-!             call DZEROS(3*nbPhiU, RW%VRESIDU(1:3*nbPhiU,i))
-!          enddo
-! 
-!          do k= 1, nbQuad
-!             alpha = etaV(k)
-! ! A11
-!             RW%VRESIDU(1:nbPhiU,1) =
-!      &      RW%VRESIDU(1:nbPhiU,1) +
-!      &      (2.0d0*GradPhiU(n,1,k)*GradPhiU(1:nbPhiU,1,k)+
-!      &             GradPhiU(n,2,k)*GradPhiU(1:nbPhiU,2,k)+
-!      &             GradPhiU(n,3,k)*GradPhiU(1:nbPhiU,3,k)
-!      &      )*weight(k)*alpha
-! ! A21
-!             FINDEX = nbPhiU + 1
-!             LINDEX = nbPhiU + nbPhiU
-! 
-!             RW%VRESIDU(FINDEX:LINDEX,1) =
-!      &      RW%VRESIDU(FINDEX:LINDEX,1) +
-!      &      GradPhiU(n,2,k)*GradPhiU(1:nbPhiU,1,k)*
-!      &      weight(k)*alpha
-! 
-! ! A31
-!             FINDEX = 2*nbPhiU + 1
-!             LINDEX = 2*nbPhiU + nbPhiU
-! 
-!             RW%VRESIDU(FINDEX:LINDEX,1) =
-!      &      RW%VRESIDU(FINDEX:LINDEX,1) +
-!      &      GradPhiU(n,3,k)*GradPhiU(1:nbPhiU,1,k)*
-!      &      weight(k)*alpha
-! 
-! ! A12
-!             RW%VRESIDU(1:nbPhiU,2) =
-!      &      RW%VRESIDU(1:nbPhiU,2) +
-!      &      GradPhiU(n,1,k)*GradPhiU(1:nbPhiU,2,k)*
-!      &      weight(k)*alpha
-! 
-! ! A22
-!             FINDEX = nbPhiU + 1
-!             LINDEX = nbPhiU + nbPhiU
-! 
-!             RW%VRESIDU(FINDEX:LINDEX,2) =
-!      &      RW%VRESIDU(FINDEX:LINDEX,2) +
-!      &      (      GradPhiU(n,1,k)*GradPhiU(1:nbPhiU,1,k)+
-!      &       2.0d0*GradPhiU(n,2,k)*GradPhiU(1:nbPhiU,2,k)+
-!      &             GradPhiU(n,3,k)*GradPhiU(1:nbPhiU,3,k)
-!      &      )*weight(k)*alpha
-! 
-! ! A32
-!             FINDEX = 2*nbPhiU + 1
-!             LINDEX = 2*nbPhiU + nbPhiU
-! 
-!             RW%VRESIDU(FINDEX:LINDEX,2) =
-!      &      RW%VRESIDU(FINDEX:LINDEX,2) +
-!      &      GradPhiU(n,3,k)*GradPhiU(1:nbPhiU,2,k)*
-!      &      weight(k)*alpha
-! 
-! ! A13
-!             RW%VRESIDU(1:nbPhiU,3) =
-!      &      RW%VRESIDU(1:nbPhiU,3) +
-!      &      GradPhiU(n,1,k)*GradPhiU(1:nbPhiU,3,k)*
-!      &      weight(k)*alpha
-! 
-! ! A23
-!             FINDEX = nbPhiU + 1
-!             LINDEX = nbPhiU + nbPhiU
-! 
-!             RW%VRESIDU(FINDEX:LINDEX,3) =
-!      &      RW%VRESIDU(FINDEX:LINDEX,3) +
-!      &      GradPhiU(n,2,k)*GradPhiU(1:nbPhiU,3,k)*
-!      &      weight(k)*alpha
-! 
-! ! A33
-!             FINDEX = 2*nbPhiU + 1
-!             LINDEX = 2*nbPhiU + nbPhiU
-! 
-!             RW%VRESIDU(FINDEX:LINDEX,3) =
-!      &      RW%VRESIDU(FINDEX:LINDEX,3) +
-!      &      (      GradPhiU(n,1,k)*GradPhiU(1:nbPhiU,1,k)+
-!      &             GradPhiU(n,2,k)*GradPhiU(1:nbPhiU,2,k)+
-!      &       2.0d0*GradPhiU(n,3,k)*GradPhiU(1:nbPhiU,3,k)
-!      &      )*weight(k)*alpha
-!          enddo
-!          RW%VRESIDU(1:3*nbPhiU,1:3) =
-!      &   RW%VRESIDU(1:3*nbPhiU,1:3)*ABS(jac)
-! 
-!          if(buildMat) then
-!             do i =1, 3
-!                CINDEX = (i-1)*nbPhiU + n
-!                elMat(1:3*nbPhiU,CINDEX) = 
-!      &         elMat(1:3*nbPhiU,CINDEX) + 
-!      &         RW%VRESIDU(1:3*nbPhiU,i)
-!             enddo
-!          endif 
-! 
-!          do i =1, 3
-!             CINDEX = (i-1)*nbPhiU + n
-!             elRHS(1:3*nbPhiU) = 
-!      &      elRHS(1:3*nbPhiU) - 
-!      &      RW%VRESIDU(1:3*nbPhiU,i)*U(CINDEX)
-!         enddo
-!       enddo
-! 
-! ! TERME A AJOUTER POUR LA DERIVEE NUMERIQUE
-! !       call DViscousAlpha
-! !      &  (
-! !      &  RW, ED, GradPhiU, nbPhiU, GammaUk, dFDmuk, nbQuad, weight, jac,  
-! !      &  etaV, buildMat, diff, elMat, err
-! !      &  )
-! 
-!       err = OK()
-!       return
-!       end subroutine FDViscousViscoelasticAlpha
-! !======================================================================!
-! !                                                                      !
-! !======================================================================!
-!       subroutine FDViscousViscoelastic
-!      &  (
-!      &  RW, ED, NITij, Tijk, nbPhiTij, PhiTij3D, U, PhiU,  
-!      &  GradPhiU, nbPhiU, Uk, GradUk, GammaUk, A, nbQuad, weight, jac, 
-!      &  etaV, lambdaV, buildMat, diff, elMat, elRHS, visForm, elNumbr, 
-!      &  err
-!      &  )
-!       implicit none 
-! ! ARGUMENT(S)
-!       type(FDResiduWorkspace), intent(inout)            :: RW
-!       type(ElementData), intent(inout)                  :: ED
-!       type(NodalInterp), intent(in)                     :: NITij
-!       double precision, dimension(:,:,:), intent(inout) :: Tijk
-!       integer, intent(in)                               :: nbPhiTij
-!       double precision, dimension(:,:), intent(in)      :: PhiTij3D
-!       double precision, dimension(:), intent(in)        :: U
-!       double precision, dimension(:,:), intent(in)      :: PhiU
-!       double precision, dimension(:,:,:), intent(in)    :: GradPhiU
-!       integer, intent(in)                               :: nbPhiU
-!       double precision, dimension(:,:), intent(in)      :: Uk
-!       double precision, dimension(:,:,:), intent(in)    :: GradUk
-!       double precision, dimension(:,:,:), intent(in)    :: GammaUk
-!       double precision, intent(in)                      :: A
-!       integer, intent(in)                               :: nbQuad
-!       double precision, dimension(:), intent(in)        :: weight
-!       double precision, intent(in)                      :: jac
-!       double precision, dimension(:), intent(in)        :: etaV
-!       double precision, dimension(:), intent(in)        :: lambdaV
-!       logical, intent(in)                               :: buildMat
-!       logical, intent(in)                               :: diff
-!       double precision, dimension(:,:), intent(inout)   :: elMat
-!       double precision, dimension(:), intent(inout)     :: elRHS
-!       character(len=*), intent(in)                      :: visForm
-!       integer, dimension(:), intent(in)                 :: elNumbr
-! !       double precision, dimension(:,:,:), intent(in)    :: visGammaUk
-!       integer, intent(out)                              :: err 
-! 
-! ! VARIABLE(S)
-!       integer                                   :: i            = 0
-!       integer                                   :: j            = 0
-!       integer                                   :: k            = 0
-!       integer                                   :: n            = 0
-!       integer                                   :: FINDEX       = 0
-!       integer                                   :: LINDEX       = 0
-!       integer                                   :: CINDEX       = 0
-!       character(len=16)                         :: type     
-!       logical                                   :: ISNAN
-!       double precision                          :: alpha
-! 
-! ! ATTENTION : PAR DEFAUT, LE CHOIX DE ALPHA EST LA VISCOSITE ELASTIQUE 
-! !             QUI SEMBLE LE PARAMETRE OPTIMAL POUR LA VITESSE DE 
-! !             CONVERGENCE (GUENETTE ET FORTIN, 1994)
-! !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-! ! PROJECTION DE GAMMA(U) : TENSEUR DU TAUX DE DEFORMATION
-!       type = 'L2P'
-!       if(trim(type) == 'L2P')then 
-!         do i = 1, 3
-!           do j = 1, 3
-!             call L2Projection
-!      &          (
-!      &            nbQuad, weight, GammaUk(i,j,1:nbQuad), nbPhiTij,  
-!      &            PhiTij3D, RW%d(i,j,1:nbPhiTij), err
-!      &          )      
-!           enddo
-!         enddo
-!       endif
-! 
-!       call TensInterpNI(NITij, RW%d, RW%dk, err)
-! !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-! ! CHANGEMENT DE VARIABLE DANS LE CAS DE LA CONFORMATION EN LOG
-!       if(trim(VisForm)=='LOG-CONFORMATION')then
-!         call computeSij2Tij
-!      &           (
-!      &           ED, nbPhiTij, etaV, lambdaV, RW%d, Tijk, 
-!      &           PhiTij3D, nbQuad,  weight, elNumbr, err
-!      &           )
-!         call TensInterpNI(NITij, RW%d, Tijk, err)
-!       endif
-! 
-!            
-!       call DZEROS(3*nbPhiU, RW%RESIDU(1:3*nbPhiU))
-! 
-! ! CONSTRUCTION dU TERME VISQUEUX
-!       do n = 1, nbPhiU
-!             do k= 1, nbQuad 
-!               alpha = etaV(k)
-! 
-! ! POUR U1
-!               RW%RESIDU(n) = RW%RESIDU(n) +
-!      &                     (
-!      &    (A*Tijk(1,1,k)-2.0d0*alpha*RW%dk(1,1,k))*GradPhiU(n,1,k)+
-!      &    (A*Tijk(1,2,k)-2.0d0*alpha*RW%dk(1,2,k))*GradPhiU(n,2,k)+
-!      &    (A*Tijk(1,3,k)-2.0d0*alpha*RW%dk(1,3,k))*GradPhiU(n,3,k)
-!      &                     )*weight(k)
-! ! POUR U2
-!               RW%RESIDU(n+nbPhiU) = RW%RESIDU(n+nbPhiU) +
-!      &                     (
-!      &    (A*Tijk(2,1,k)-2.0d0*alpha*RW%dk(2,1,k))*GradPhiU(n,1,k)+
-!      &    (A*Tijk(2,2,k)-2.0d0*alpha*RW%dk(2,2,k))*GradPhiU(n,2,k)+
-!      &    (A*Tijk(2,3,k)-2.0d0*alpha*RW%dk(2,3,k))*GradPhiU(n,3,k)
-!      &                     )*weight(k)
-! ! POUR U3
-!               RW%RESIDU(n+2*nbPhiU) = RW%RESIDU(n+2*nbPhiU) +
-!      &                     (
-!      &    (A*Tijk(3,1,k)-2.0d0*alpha*RW%dk(3,1,k))*GradPhiU(n,1,k)+
-!      &    (A*Tijk(3,2,k)-2.0d0*alpha*RW%dk(3,2,k))*GradPhiU(n,2,k)+
-!      &    (A*Tijk(3,3,k)-2.0d0*alpha*RW%dk(3,3,k))*GradPhiU(n,3,k)
-!      &                     )*weight(k)
-!             enddo
-! 
-!        enddo
-! 
-!       RW%RESIDU(1:3*nbPhiU)          = RW%RESIDU(1:3*nbPhiU)*ABS(jac)
-!       elRHS(1:3*nbPhiU) = elRHS(1:3*nbPhiU) + RW%RESIDU(1:3*nbPhiU)
-! 
-! ! TERME A AJOUTER POUR LA DERIVEE NUMERIQUE
-! !       call DViscous
-! !      &  (
-! !      &  RW, ED, GradPhiU, nbPhiU, GammaUk, dFDmuk, nbQuad, weight, jac,  
-! !      &  buildMat, diff, elMat, err
-! !      &  )
-! 
-!       err = OK()
-!       return
-!       end subroutine FDViscousViscoelastic
+
+      err = OK()
+      return
+      end subroutine FDViscoelasticDVESS
 !======================================================================!
 !                                                                      !
+!======================================================================!
+      subroutine FDViscousViscoelastic
+     &  (
+     &  RW, Tijk, GradTijk, U, PhiU, GradPhiU, nbPhiU, Uk, GradUk, 
+     &  GammaUk, A, nbQuad, weight, jac, buildMat, diff, elMat,
+     &  elRHS, err
+     &  )
+      implicit none 
+! ARGUMENT(S)
+      type(FDResiduWorkspace), intent(inout)            :: RW
+      double precision, dimension(:,:,:), intent(in)    :: Tijk
+      double precision, dimension(:,:,:,:), intent(in)  :: GradTijk
+      double precision, dimension(:), intent(in)        :: U
+      double precision, dimension(:,:), intent(in)      :: PhiU
+      double precision, dimension(:,:,:), intent(in)    :: GradPhiU
+      integer, intent(in)                               :: nbPhiU
+      double precision, dimension(:,:), intent(in)      :: Uk
+      double precision, dimension(:,:,:), intent(in)    :: GradUk
+      double precision, dimension(:,:,:), intent(in)    :: GammaUk
+      double precision, intent(in)                      :: A
+      integer, intent(in)                               :: nbQuad
+      double precision, dimension(:), intent(in)        :: weight
+      double precision, intent(in)                      :: jac
+      logical, intent(in)                               :: buildMat
+      logical, intent(in)                               :: diff
+      double precision, dimension(:,:), intent(inout)   :: elMat
+      double precision, dimension(:), intent(inout)     :: elRHS
+      integer, intent(out)                              :: err 
+
+! VARIABLE(S)
+      integer                                   :: i            = 0
+      integer                                   :: j            = 0
+      integer                                   :: k            = 0
+      integer                                   :: n            = 0
+      integer                                   :: FINDEX       = 0
+      integer                                   :: LINDEX       = 0
+      integer                                   :: CINDEX       = 0
+      character(len=16)                         :: type     
+      logical                                   :: ISNAN
+           
+      call DZEROS(3*nbPhiU, RW%RESIDU(1:3*nbPhiU))
+
+! CONSTRUCTION dU TERME VISQUEUX
+      do n = 1, nbPhiU
+            do k= 1, nbQuad 
+! SANS INTEGRATION PAR PARTIES
+              RW%RESIDU(n) = RW%RESIDU(n) + 
+     &        (
+     &         GradTijk(1,1,1,k)+GradTijk(1,2,2,k)+GradTijk(1,3,3,k)
+     &         )*weight(k)*PhiU(n,k)
+
+              RW%RESIDU(n+nbPhiU) = RW%RESIDU(n+nbPhiU) + 
+     &        (
+     &         GradTijk(2,1,1,k)+GradTijk(2,2,2,k)+GradTijk(2,3,3,k)
+     &         )*weight(k)*PhiU(n,k)
+
+              RW%RESIDU(n+2*nbPhiU) = RW%RESIDU(n+2*nbPhiU) + 
+     &        (
+     &         GradTijk(3,1,1,k)+GradTijk(3,2,2,k)+GradTijk(3,3,3,k)
+     &         )*weight(k)*PhiU(n,k)
+
+! ! AVEC INTEGRATION PAR PARTIES
+! ! POUR U1
+!               RW%RESIDU(n) = RW%RESIDU(n) -
+!      &                     (
+!      &    (Tijk(1,1,k))*GradPhiU(n,1,k)+
+!      &    (Tijk(1,2,k))*GradPhiU(n,2,k)+
+!      &    (Tijk(1,3,k))*GradPhiU(n,3,k)
+!      &                     )*weight(k)
+! ! POUR U2
+!               RW%RESIDU(n+nbPhiU) = RW%RESIDU(n+nbPhiU) -
+!      &                     (
+!      &    (Tijk(2,1,k))*GradPhiU(n,1,k)+
+!      &    (Tijk(2,2,k))*GradPhiU(n,2,k)+
+!      &    (Tijk(2,3,k))*GradPhiU(n,3,k)
+!      &                     )*weight(k)
+! ! POUR U3
+!               RW%RESIDU(n+2*nbPhiU) = RW%RESIDU(n+2*nbPhiU) -
+!      &                     (
+!      &    (Tijk(3,1,k))*GradPhiU(n,1,k)+
+!      &    (Tijk(3,2,k))*GradPhiU(n,2,k)+
+!      &    (Tijk(3,3,k))*GradPhiU(n,3,k)
+!      &                     )*weight(k)
+            enddo
+
+       enddo
+
+      RW%RESIDU(1:3*nbPhiU) = RW%RESIDU(1:3*nbPhiU)*ABS(jac)*A
+      elRHS(1:3*nbPhiU)     = elRHS(1:3*nbPhiU) + RW%RESIDU(1:3*nbPhiU)
+      
+! TERME A AJOUTER POUR LA DERIVEE NUMERIQUE
+!       call DViscous
+!      &  (
+!      &  RW, ED, GradPhiU, nbPhiU, GammaUk, dFDmuk, nbQuad, weight, jac,  
+!      &  buildMat, diff, elMat, err
+!      &  )
+
+      err = OK()
+      return
+      end subroutine FDViscousViscoelastic
+!======================================================================!
+!                                                                      !
+!======================================================================!
       subroutine FDDViscous
      &  (
      &  RW, ED, GradPhiU, nbPhiU, GammaUk, FDrhok, dFDmuk, dFDnuTk, A1,

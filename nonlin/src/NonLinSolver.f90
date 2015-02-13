@@ -192,6 +192,10 @@
       logical                                      :: FDCapForce
       logical                                      :: FDLorentz
       logical                                      :: FDExtForce
+
+      logical                                      :: FDVESUPG
+      logical                                      :: FDVEDG 
+      double precision                             :: DVESSParam
       
       logical                                      :: Heat
       character(len=8)                             :: HTElType
@@ -258,8 +262,8 @@
       integer                                      :: DGmaxIter
       
       integer                                      :: PrecDeg
-      double precision, dimension(32)              :: Adim
-      logical, dimension(23)                       :: OptVar
+      double precision, dimension(35)              :: Adim
+      logical, dimension(25)                       :: OptVar
       
       integer                                      :: nbElTag
       double precision                             :: ddum
@@ -309,7 +313,8 @@
      &  Stokes, FDElType, FDConvection, FDViscoel, FDViscoelModel, 
      &  FDViscoelForm, FDGravity, FDBoussinesq, FDBoussRefTemp, 
      &  FDCentrifugal, FDCoriolis, 
-     &  FDCapForce, FDLorentz, FDExtForce, Heat, HTElType, HTConvection,
+     &  FDCapForce, FDLorentz, FDExtForce,
+     &  FDVESUPG, FDVEDG, DVESSParam, Heat, HTElType, HTConvection,
      &  HTViscDiss, HTJoule, HTExtForce, Transport, TRElType, 
      &  TRExtForce, TRMasse, TRSUPG, TRDG, TRDGSL, TRDGSLType, TReps, 
      &  TRFDIFFTOL, TRrecovery, TRnbFluid, Maxwell, EMElType, EMOhm,  
@@ -359,7 +364,7 @@
 
       call ElementInitialize
      &  (
-     &  NLS%ED, Stokes, FDElType, FDViscoel, Heat, HTElType, 
+     &  NLS%ED, Stokes, FDElType, FDViscoel, FDVEDG, Heat, HTElType, 
      &  Transport, TRDG, TRnbFluid, TRElType, Maxwell, EMElType, 
      &  EMMixed, err
      &  )
@@ -379,7 +384,10 @@
          return
       endif
 
-      call meshInitialize(NLS%MD, NLS%ED, NLS%QD, TRDG, err)
+      NLS%DG = .false.
+      if(TRDG .or. FDVEDG) NLS%DG = .true.
+
+      call meshInitialize(NLS%MD, NLS%ED, NLS%QD, NLS%DG, err)
       if(err /= 0) stop
       
 ! MODULE DE LA PHYSIQUE
@@ -480,7 +488,8 @@
      & 
      &  Stokes, 
      &  FDConvection, FDViscoel, FDGravity, FDCentrifugal, FDCoriolis, 
-     &  FDCapForce, FDLorentz, FDExtForce, FDBoussinesq, FDBoussRefTemp, 
+     &  FDCapForce, FDLorentz, FDExtForce, FDBoussinesq, FDBoussRefTemp,  
+     &  FDVESUPG, FDVEDG, DVESSParam, FDViscoelModel,
      &  
      &  Heat, 
      &  HTConvection, HTViscDiss, HTJoule, HTExtForce, 
@@ -525,7 +534,6 @@
       NLS%DGMaxIter      = DGMaxIter
       NLS%Galerkin       = .false.
       if(Stokes .or. Heat .or. TRSUPG) NLS%Galerkin = .true.
-      NLS%DG             = TRDG
       NLS%nbElement = getMeshNbElement(NLS%MD, err)
       idum = getMeshNbDdlDGShare(NLS%MD, err)
       if(err==0) allocate(NLS%DGElCheck(NLS%nbElement), stat=err)
@@ -1200,15 +1208,15 @@
       endif
 
       maxNbIterTot = NLS%maxPicard + NLS%maxNewton
-      iterNbTot = 0 
-      SOC = GOON 
-      iterNb = 0
+      iterNbTot = 0
 
       do while(SOC1 == GOON .and. iterNbTot < maxNbIterTot) ! ON EST RENDU LA
 !======================================================================!
 !                          BOUCLE DE PICARD                            !
 !======================================================================!
         if(NLS%maxPicard > 0 .and. NLS%Galerkin) then
+          SOC = GOON 
+          iterNb = 0
           if(rank==0)then 
             write(IOS_STDOUT,*)
          write(IOS_STDOUT,'(a)')
@@ -1537,23 +1545,52 @@
         SNRMP    = 0.0d0 
         ResNRMP  = 0.0d0 
         if(NLS%Galerkin)then 
-          dSNRMP   = MPI_DNRMP
+! ASSEMBLAGE POUR S'ASSURER DE LA CONVERGENCE DE LA NORME DU RESIDU
+         call cpu_time(time=tdum)
+         if(IOS_STATISTICS) call MPI_REDUCE
+     &   (
+     &   tdum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
+     &   )
+        
+         call NLSAssembly(NLS, err)
+         if(err /= OK())then
+           err = FAILURE()
+           call WriteErrMessage(err, from, 'Assemblage')
+           return
+         endif
+        
+         call cpu_time(time=tdum)
+         if(IOS_STATISTICS) call MPI_REDUCE
+     &   (
+     &   tdum, tf, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD, err
+     &   )
+         if(IOS_STATISTICS .and. rank==0) 
+     &   call runtime('Assemblage', ti, tf)
+       
+      
+! COMMUNICATION  
+         call MPI_DVECT_SYNCH
+     &   (
+     &   NLS%RHS, NLS%nbUnknown, NLS%SHARE_PART, NLS%NB_SHARE, 
+     &   NLS%DSEND_BUF, NLS%DRECV_BUF, MPI_SUM, err 
+     &   )
+         dSNRMP   = MPI_DNRMP
      &                 (
      &                 NLS%nbUnknown, NLS%dSOL, P, NLS%WEIGHT, 
      &                 NLS%SHARE_PART
      &                 )
-          dSNRMINF = MPI_DNRMINF(NLS%nbUnknown, NLS%dSOL)
-          dSNRMWRMS= MPI_WRMSNRM
+         dSNRMINF = MPI_DNRMINF(NLS%nbUnknown, NLS%dSOL)
+         dSNRMWRMS= MPI_WRMSNRM
      &                 (
      &                 NLS%nbUnknown,NLS%dSol,NLS%SOL(3)%DP, 
      &                 NLS%WEIGHT, NLS%SHARE_PART
      &                 )
-          SNRMP    = MPI_DNRMP
+         SNRMP    = MPI_DNRMP
      &                 (
      &                 NLS%nbUnknown, NLS%SOL(1)%DP, P, NLS%WEIGHT,
      &                 NLS%SHARE_PART
      &                 )
-          ResNRMP  = MPI_DNRMP
+         ResNRMP  = MPI_DNRMP
      &                 (
      &                 NLS%nbUnknown, NLS%RHS, P, NLS%WEIGHT, 
      &                 NLS%SHARE_PART
@@ -1617,7 +1654,7 @@
      &         (
      &         NLS, 0.0d0, dSNRMWRMS, dSNRMINF, ResNRMP, Res0NRMP,  
      &         iterNbTot, maxNbIterTot 
-     &         )
+     &         ) 
         endif
 
 ! VERIFICATION DE L'ETAT DE CONVERGENCE
@@ -1955,8 +1992,8 @@
       message = ''
 
 !     DEBUG
-!       call computeError(NLS%MP, NLS%DSEND_BUF, NLS%DRECV_BUF, 
-!      &               NLS%SOL(1)%DP, err)
+      call computeError(NLS%MP, NLS%DSEND_BUF, NLS%DRECV_BUF, 
+     &               NLS%SOL(1)%DP, err)
      
       call WriteSolution
      &   (
