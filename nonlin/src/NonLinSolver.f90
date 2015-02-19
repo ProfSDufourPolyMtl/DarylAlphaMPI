@@ -2122,7 +2122,7 @@
      &            SOLCj, RENUM, ResNRMP, dSOLNRMP, SOLNRMP, dSOLNRMINF, 
      &            P, NLS%DGShareDDL, err
      &           ) 
-
+     
 ! REMPLISSAGE DE LA RENUMEROTATION
             do i = 1, 4
                if(RENUM(i) /= 0)then

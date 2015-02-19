@@ -2338,6 +2338,9 @@
 
 ! INITIALISATION DE LA TABLE DES TAGS POUR LES FACES
       call getElFaceGraph(VMD%ED, elFaceGraph, err)
+      do i = 1, nbElFace
+         call IZEROS(VMD%nbElement, VMD%TagFace(:,i)) 
+      enddo
 
 ! CONSTRUCTION DES LA LISTE ELEMENT DE SURFACE ELEMENT TAG
       do i = 1 , VMD%nbSurfEL
@@ -4951,7 +4954,10 @@
 
 ! ACQUISITION DU RANK
       call MPI_Comm_Rank(MPI_COMM_WORLD, rank, err)
-      
+      do i = 1, nbElFace 
+         call IZEROS(LOC%nbElement, LOC%TagFace(:,i))
+      enddo
+
       LOC%nbSurfEl = 0
 ! CONSTRUCTION DES LA LISTE ELEMENT DE SURFACE ELEMENT TAG
       do i = 1 , GLB%nbSurfEL
