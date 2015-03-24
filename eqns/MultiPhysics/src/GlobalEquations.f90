@@ -6254,6 +6254,23 @@ CONTRAITES DE COURRANTS
          close(IOS_SOL)
          
          CALL SYSTEM('gzip -9 -f '//trim(filename_ext))
+
+! ECRITURE DE LA MASSE ET DU VOLUME 
+         open
+     &   (
+     &   unit=IOS_MASS,file=trim(IOS_MASSFILE),action='write',
+     &   position='append'
+     &   )
+         write(IOS_MASS, '(E23.16,1x,E23.16)') time, mass
+         close(IOS_MASS)
+      
+         open
+     &   (
+     &   unit=IOS_VOL,file=trim(IOS_VOLFILE),action='write',
+     &   position='append'
+     &   )
+         write(IOS_VOL, '(E23.16,1x,3E23.16)') time, vols
+         close(IOS_VOL)
       endif
       
       call delNI(PsiNI,err)
