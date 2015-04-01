@@ -1992,8 +1992,8 @@
       message = ''
 
 !     DEBUG
-      call computeError(NLS%MP, NLS%DSEND_BUF, NLS%DRECV_BUF, 
-     &               NLS%SOL(1)%DP, err)
+!       call computeError(NLS%MP, NLS%DSEND_BUF, NLS%DRECV_BUF, 
+!      &               NLS%SOL(1)%DP, err)
      
       call WriteSolution
      &   (
@@ -2098,6 +2098,12 @@
                   SOLNRMP    = 0.0d0
                   ResNRMP  = 0.0d0
 
+! MIS-A-JOUR DE LA DERIVEE EN TEMPS
+         if(NLS%unsteady) call TimeSchemeDiff
+     &                  (
+     &                  NLS%TSD, NLS%SOL, dSOLdt, SOLcj, err
+     &                  )
+
 ! COMMUNICATION DES DDLS COMMUNS 
          call DG_FILL_COMM_DDL
      &        (
@@ -2134,16 +2140,6 @@
                endif
             enddo
          enddo
-
-
-
-! MIS-A-JOUR DE LA DERIVEE EN TEMPS
-         if(NLS%unsteady) call TimeSchemeDiff
-     &                  (
-     &                  NLS%TSD, NLS%SOL, dSOLdt, SOLcj, err
-     &                  )
-
-
 
 ! MIS-A-JOUR DES NORMES
           iterNb = iterNb + 1

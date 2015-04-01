@@ -7923,8 +7923,8 @@ CONTRAITES DE COURRANTS
       time = 1.0d0
   ! ACQUISITION DES DONNEES
       nbElement = getMeshNbElement(MP%SD%MD, err)
-      normU   = .true.
-      normH1U = .true.
+      normU   = .false.
+      normH1U = .false.
       normH1T = .false.
 ! ACQUISITION DU RANG DU PROCESSUS ET DU NOMBRE DE PROCESSEUR 
       call MPI_Comm_Rank(MPI_COMM_WORLD, rank, err)
@@ -8378,6 +8378,22 @@ CONTRAITES DE COURRANTS
       enddo
 
 ! NORME 
+
+! F1
+      idum = nbProc+1
+      call DZEROS(idum, DSEND_BUF) 
+      DSEND_BUF(rank+1) = normErrF
+      call MPI_ALLREDUCE
+     &         (
+     &          DSEND_BUF, DRECV_BUF, idum, MPI_DOUBLE,  
+     &          MPI_SUM, MPI_COMM_WORLD, err
+     &         )
+      normErrF = 0.0d0 
+      do i = 1, idum 
+        normErrF = normErrF+ DRECV_BUF(i)
+      enddo 
+      normErrF = sqrt(normErrF)
+      
 ! CHAMP DE VITESSE 
 !       write(6,*) rank, normErrF
       idum = nbProc+1
@@ -8441,12 +8457,12 @@ CONTRAITES DE COURRANTS
       if(rank==0)then
         write(6,*) ''
         write(6,*) 'NORME DES ERREURS'
-         write(6,*) 'NORM SUR U   : ', normErrU(1)
-         write(6,*) 'NORM SUR P   : ', normErrP
-         write(6,*) 'NORM SUR Tij : ', normErrTij(1)
-         write(6,*) 'NORM SUR d   : ', normErrd(1)
+!          write(6,*) 'NORM SUR U   : ', normErrU(1)
+!          write(6,*) 'NORM SUR P   : ', normErrP
+!          write(6,*) 'NORM SUR Tij : ', normErrTij(1)
+!          write(6,*) 'NORM SUR d   : ', normErrd(1)
   !        write(6,*) 'NORME H1 SUR T   : ', normErrT
-!         write(6,*) 'NORME L2 SUR F   : ', normErrF
+        write(6,*) 'NORME L2 SUR F   : ', normErrF
       endif 
 
       nullify(elCoord)
