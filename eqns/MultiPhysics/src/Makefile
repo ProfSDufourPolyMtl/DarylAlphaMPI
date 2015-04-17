@@ -23,7 +23,8 @@ OBJS	=	DataIO.o \
 		TransportResidu.o \
 		Turbulence.o \
 		Viscoel.o \
-		ViscoelResidu.o 
+		ViscoelResidu.o \
+		PorousMediaResidu.o
 
 FINCLUDE=	-I ../../../global/include/ \
 		-I ../../../kernel/include/ \
@@ -52,14 +53,16 @@ FluidDynResidu.o:./FluidDynResidu.f90
 	 
 GlobalEquations.o:./GlobalEquations.f90 ElectroMagResidu.o \
 		FluidDynResidu.o HeatResidu.o LocalEquations.o Multiphase.o \
-		Physics.o TransportResidu.o Turbulence.o ViscoelResidu.o Viscoel.o
+		Physics.o TransportResidu.o Turbulence.o ViscoelResidu.o Viscoel.o \
+		PorousMediaResidu.o
 	 $(F90) -c $(FFLAGS) ./GlobalEquations.f90 $(FINCLUDE)
 	 
 HeatResidu.o:./HeatResidu.f90
 	 $(F90) -c $(FFLAGS) ./HeatResidu.f90 $(FINCLUDE)
 	 
 LocalEquations.o:./LocalEquations.f90 ElectroMagResidu.o \
-		FluidDynResidu.o HeatResidu.o TransportResidu.o ViscoelResidu.o
+		FluidDynResidu.o HeatResidu.o TransportResidu.o ViscoelResidu.o \
+		PorousMediaResidu.o
 	 $(F90) -c $(FFLAGS) ./LocalEquations.f90 $(FINCLUDE)
 
 Multiphase.o: ./Multiphase.f90
@@ -82,6 +85,9 @@ Viscoel.o: ./Viscoel.f90
 	 
 ViscoelResidu.o:./ViscoelResidu.f90 SUPGParameter.o
 	 $(F90) -c $(FFLAGS) ./ViscoelResidu.f90 $(FINCLUDE)
+
+PorousMediaResidu.o:./PorousMediaResidu.f90
+	 $(F90) -c $(FFLAGS) ./PorousMediaResidu.f90 $(FINCLUDE)
 
 clean:
 	 rm -f -r *.o *.mod *.a

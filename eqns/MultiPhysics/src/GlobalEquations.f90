@@ -71,6 +71,7 @@
       logical                                   :: Unsteady     =.false.
       logical                                   :: Turbulence   =.false.
       logical                                   :: Viscoel      =.false.
+      logical                                   :: Darcy        =.false.
       
 ! POUR LE MULTIPHASE
       integer                                   :: nbFluid      = 0
@@ -103,11 +104,12 @@
       double precision,dimension(:,:),pointer   :: elVert       =>NULL()
       integer, dimension(:), pointer            :: elVertInd    =>NULL()
       double precision, dimension(:), pointer   :: elEdgeSign   =>NULL()
+      double precision, dimension(:), pointer   :: elFaceSign   =>NULL()
       double precision, dimension(3)            :: elDim        = 0.0d0
       double precision, dimension(3,3)          :: Bk           = 0.0d0
             
 ! ADIMENSIONALISATION
-      double precision, dimension(35)           :: Adim         = 1.0d0
+      double precision, dimension(40)           :: Adim         = 1.0d0
       
 ! IMPRESSION      
       logical, dimension(25)                    :: OptVar       =.false. 
@@ -442,7 +444,60 @@
       end type ElectroMagData
 !======================================================================!
 !                                                                      !
-!======================================================================!         
+!======================================================================!          
+      type, private :: PorousMediaData
+! COMMUTATEUR DE CONFIGURATION 
+      logical                              :: ExtForce         = .false.
+! ESPACE DE TRAVAIL 
+      type(PMResiduWorkspace)                      :: RW
+      
+! CHAMP DE VITESSE
+! INTERPOLANT
+      type(VectInterp)                             :: UVI     
+      integer                                      :: nbPsiU    = 0
+      double precision, dimension(:,:,:), pointer  :: PsiU      =>NULL()
+      double precision, dimension(:,:,:), pointer  :: BkPsiU    =>NULL()
+      double precision, dimension(:,:,:,:), pointer:: GradPsiU  =>NULL()
+      double precision, dimension(:,:,:,:), pointer::BkGradPsiU =>NULL()    
+
+      type(VectInterp)                             :: UVI2D 
+
+! COEFFICIENTS
+      double precision,dimension(:),pointer        :: U         =>NULL()
+
+! QUANTITES INTERPOLEES
+      double precision,dimension(:,:),pointer      :: Uk        =>NULL()
+      double precision,dimension(:,:,:),pointer    :: GradUk    =>NULL()
+      double precision, dimension(:,:,:), pointer  :: FaceUk    =>NULL()
+
+! PRESSION
+! INTERPOLANT
+      type(NodalInterp)                            :: PNI 
+      integer                                      :: nbPhiP   = 0
+      double precision, dimension(:,:), pointer    :: PhiP     => NULL()
+      double precision, dimension(:,:,:), pointer  :: GradPhiP => NULL()
+      double precision, dimension(:,:,:), pointer  ::BkGradPhiP=> NULL()
+      
+! COEFFICIENTS
+      double precision,dimension(:),pointer        :: P         =>NULL()
+      
+! QUANTITES INTERPOLEES
+      double precision,dimension(:,:),pointer      :: GradPk    =>NULL()
+
+! VARIABLES ET PARAMETRES
+      double precision,dimension(:,:),pointer   :: DiffCoeffk  => NULL()
+      double precision,dimension(:,:,:),pointer :: dDiffCoeffk => NULL()
+      double precision,dimension(:,:),pointer   :: ReactCoeffk => NULL()
+      double precision,dimension(:,:,:),pointer :: dReactCoeffk=> NULL()
+
+! TERMES DE FORCES (SOURCES)        
+      double precision,dimension(:),pointer     :: Forcek       =>NULL()
+      double precision,dimension(:,:),pointer   :: DForcek      =>NULL()
+
+      end type PorousMediaData
+!======================================================================!
+!                                                                      !
+!======================================================================!           
       type :: MultiPhysicsData
       private
  
@@ -451,6 +506,7 @@
       type(HeatData)                               :: HT
       type(TransportData)                          :: TR
       type(ElectroMagData)                         :: EM
+      type(PorousMediaData)                        :: PM
       
 ! GESTION D'INITIALISATION
       logical                                      ::INITIALIZED=.false.
@@ -470,9 +526,9 @@
       subroutine SharedInitialize
      &  (
      &  SD, ED, MD, PD, TD, VD, QD, TSD, Stokes, Heat, Transport,  
-     &  Maxwell, Unsteady, Turbulence, TurbViscMod, TurbViscCS, 
+     &  Maxwell, Darcy, Unsteady, Turbulence, TurbViscMod, TurbViscCS, 
      &  TurbViscDelta, nbFluid, Adim, OptVar, PrecDeg, ProjDim, VEModel,
-     &  err
+     &  Viscoel, err
      &  )
       implicit none 
 ! ARGUMENTS
@@ -488,6 +544,7 @@
       logical, intent(in)                       :: Heat
       logical, intent(in)                       :: Transport 
       logical, intent(in)                       :: Maxwell
+      logical, intent(in)                       :: Darcy 
       logical, intent(in)                       :: Unsteady
       logical, intent(in)                       :: Turbulence
       character(len=*), intent(in)              :: TurbViscMod
@@ -499,6 +556,7 @@
       integer, intent(in)                       :: PrecDeg
       integer, intent(out)                      :: ProjDim
       character(len=*), intent(in)              :: VEModel
+      logical, intent(in)                       :: Viscoel                   
       integer, intent(out)                      :: err
       
 ! VARIABLE
@@ -547,7 +605,7 @@
 ! LA VISCOSITE
             do j = 1, nbFluid
               call PhysicalQuantity('FD_MU',j,ElTag,PQType,PQParam)
-              if(trim(VEModel)=='MAXWELL') PQParam = 0.0d0
+              if(trim(VEModel)=='MAXWELL' .and. Viscoel) PQParam = 0.0d0
               call PhysicsSet(PD,'FD_MU',j,ElTag,PQType,PQParam,err)
                
 ! LA DENSITE
@@ -593,6 +651,14 @@
 ! LA RESISTIVITE
               call PhysicalQuantity('EM_RHO',j,ElTag,PQType,PQParam)
               call PhysicsSet(PD,'EM_RHO',j,ElTag,PQType,PQParam,err)
+               
+! LE COEFFICIENT DE DIFFUSION
+               call PhysicalQuantity('PM_A',j,ElTag,PQType,PQParam)
+               call PhysicsSet(PD,'PM_A',j,ElTag,PQType,PQParam,err)
+               
+! LE COEFFICIENT DE REACTION
+               call PhysicalQuantity('PM_C',j,ElTag,PQType,PQParam)
+               call PhysicsSet(PD,'PM_C',j,ElTag,PQType,PQParam,err)
             enddo
          endif
       enddo 
@@ -616,6 +682,7 @@
       SD%Maxwell     = Maxwell
       SD%Unsteady    = Unsteady
       SD%Turbulence  = Turbulence
+      SD%Darcy       = Darcy 
       
 ! POUR LE MULTIPHASE
       SD%NbFluid     = NbFluid
@@ -627,6 +694,7 @@
       if(err==0) allocate(SD%elVert(3,MAXNBELDOF), stat=err)
       if(err==0) allocate(SD%elNumbr(MAXNBELDOF), stat=err)
       if(err==0) allocate(SD%elEdgeSign(MAXNBELDOF),stat=err)
+      if(err==0) allocate(SD%elFaceSign(MAXNBELDOF), stat=err)
       if(err /= 0) then 
          err = MEMORY_ERR()
          message = 'memoire insuffisante'
@@ -737,6 +805,7 @@
       deallocate(SD%elVertInd);        nullify(SD%elVertInd)
       deallocate(SD%elNumbr);          nullify(SD%elNumbr)
       deallocate(SD%elEdgeSign);       nullify(SD%elEdgeSign)
+      deallocate(SD%elFaceSign);       nullify(SD%elFaceSign)
       deallocate(SD%Quad3DK);          nullify(SD%Quad3DK)
       deallocate(SD%FaceElCoord);      nullify(SD%FaceElCoord)
       deallocate(SD%FaceQuad2D);       nullify(SD%FaceQuad2D)
@@ -1489,7 +1558,157 @@
       end subroutine ElectroMagFinalize
 !======================================================================!
 !                                                                      !
-!======================================================================!  
+!======================================================================!    
+      subroutine PorousMediaInitialize(PM, SD, ExtForce, err)
+      implicit none 
+! ARGUMENTS
+      type(PorousMediaData), intent(inout)         :: PM
+      type(SharedData), intent(inout)              :: SD
+      logical, intent(in)                          :: ExtForce
+      integer, intent(out)                         :: err 
+      
+
+! VARIABLES
+      integer                                      :: idum
+      character(len=CST_BUFFLEN)                   :: from 
+      character(len=CST_BUFFLEN)                   :: message 
+      character(len=CST_BUFFLEN)                   :: PhiType
+
+      from    = 'PorousMediaInitialize'
+      message = ''
+! INITIALISATION
+      PM%ExtForce     = ExtForce
+
+! ESPACE DE TRAVAIL 
+      call PMResiduInitialize(PM%RW,err)
+      
+! CHAMP DE VITESSE
+! INTERPOLANT
+      PM%nbPsiU = 0
+      if(getVarDOF(SD%ED, 'U', err)>0)then
+         PhiType = getVarInterpType(SD%ED,'U',err)
+         call newVI(PM%UVI, SD%Quad3D,SD%nbQuad3D,PhiType,err)
+         PM%nbPsiU = getNbVI(PM%UVI)
+         call newVI(PM%UVI2D, SD%Quad3D, SD%nbQuad2D, PhiType, err)
+      endif
+      
+! COEFFICIENTS      
+      allocate(PM%U(MAXNBELDOF), stat=err)
+
+! QUANTITES INTERPOLEES      
+      if(err==0) allocate(PM%Uk(3,MAXQUAD), stat=err)
+      if(err==0) allocate(PM%GradUk(3,3,MAXQUAD), stat=err)
+      if(err==0) allocate(PM%FaceUk(3,MAXQUAD,SD%elNbFace), stat=err)
+      if(err /= 0) then 
+         err = MEMORY_ERR()
+         message = 'memoire insuffisante'
+         call WriteErrMessage(err, from, message)
+         return
+      endif
+
+! PRESSION
+! INTERPOLANT
+      PM%nbPhiP = 0
+      if(getVarDOF(SD%ED, 'P', err)>0)then
+         PhiType = getVarInterpType(SD%ED,'P',err)
+         call newNI(PM%PNI, SD%Quad3D,SD%nbQuad3D,PhiType,err)
+         PM%nbPhiP = getNbNI(PM%PNI)
+      endif
+
+! COEFFICIENTS
+      allocate(PM%P(MAXNBELDOF), stat=err)
+      
+! QUANTITES INTERPOLEES
+      if(err==0) allocate(PM%GradPk(3,MAXQUAD), stat=err)
+
+! PROPRIETES PHYSIQUES    
+      idum = SD%nbFluid
+      if(err==0) allocate(PM%DiffCoeffk(MAXQUAD,idum), stat=err)
+      if(err==0) 
+     &       allocate(PM%dDiffCoeffk(MAXNBELDOF,MAXQUAD,idum), stat=err)
+      if(err==0) allocate(PM%ReactCoeffk(MAXQUAD,idum), stat=err)
+      if(err==0) 
+     &      allocate(PM%dReactCoeffk(MAXNBELDOF,MAXQUAD,idum), stat=err)
+      
+      if(err /= 0) then 
+         err = MEMORY_ERR()
+         message = 'memoire insuffisante'
+         call WriteErrMessage(err, from, message)
+         return
+      endif
+            
+! TERMES DE FORCES (SOURCES) 
+      idum = MAX(SD%nbFluid, 1)
+
+      allocate(PM%Forcek(MAXQUAD), stat=err)
+      if(err==0) allocate(PM%DForcek(MAXNBELDOF,MAXQUAD), stat=err)
+
+      if(err /= 0) then 
+         err = MEMORY_ERR()
+         message = 'memoire insuffisante'
+         call WriteErrMessage(err, from, message)
+         return
+      endif
+
+      err = OK()
+      return 
+      end subroutine PorousMediaInitialize
+!======================================================================!
+!                                                                      !
+!======================================================================!    
+      subroutine PorousMediaFinalize(PM, SD, err)
+      implicit none 
+! ARGUMENTS
+      type(PorousMediaData), intent(inout)         :: PM
+      type(SharedData), intent(in)                 :: SD
+      integer, intent(out)                         :: err 
+      
+! DESALLOCATION ET DECONNECTION 
+! ESPACE DE TRAVAIL 
+      call PMResiduFinalize(PM%RW,err)
+      
+! CHAMP DE VITESSE
+! INTERPOLANT
+      if(getVarDOF(SD%ED, 'U', err)>0)then
+        call delVI(PM%UVI, err)
+        call delVI(PM%UVI2D, err)
+      endif
+      
+! COEFFICIENTS      
+      deallocate(PM%U);                nullify(PM%U)
+
+! QUANTITES INTERPOLEES      
+      deallocate(PM%Uk);               nullify(PM%Uk)
+      deallocate(PM%GradUk);           nullify(PM%GradUk)
+      deallocate(PM%FaceUk);           nullify(PM%FaceUk)
+! PRESSION
+! INTERPOLANT
+      if(getVarDOF(SD%ED, 'P', err)>0)then
+         call delNI(PM%PNI, err)
+      endif
+
+! COEFFICIENTS
+      deallocate(PM%P);                nullify(PM%P)
+      
+! QUANTITES INTERPOLEES
+      deallocate(PM%GradPk);           nullify(PM%GradPk)
+      
+! PROPRIETES PHYSIQUES
+      deallocate(PM%DiffCoeffk);       nullify(PM%DiffCoeffk)
+      deallocate(PM%dDiffCoeffk);      nullify(PM%dDiffCoeffk)
+      deallocate(PM%ReactCoeffk);      nullify(PM%ReactCoeffk)
+      deallocate(PM%dReactCoeffk);     nullify(PM%dReactCoeffk)
+            
+! TERMES DE FORCES (SOURCES)  
+      deallocate(PM%Forcek);        nullify(PM%Forcek)
+      deallocate(PM%DForcek);       nullify(PM%DForcek)
+      
+      err = OK()
+      return 
+      end subroutine PorousMediaFinalize
+!======================================================================!
+!                                                                      !
+!======================================================================!
       subroutine MultiPhysicsInitialize
      &  (
      &  MP, ED, MD, PD, TD, VD, QD, TSD,  
@@ -1509,6 +1728,8 @@
      &  Maxwell, 
      &  EMOhm, EMExtForce, EMMixed, EMRegul, EMeps,
      &  
+     &  Darcy, PMExtForce, 
+     &
      &  Unsteady, Turbulence, TurbViscMod, TurbViscCS, TurbViscDelta, 
      &  Adim, OptVar, PrecDeg, ProjDim, err
      &  )
@@ -1563,6 +1784,9 @@
       logical, intent(in)                          :: EMMixed
       logical, intent(in)                          :: EMRegul
       double precision, intent(in)                 :: EMeps
+
+      logical, intent(in)                          :: Darcy 
+      logical, intent(in)                          :: PMExtForce
       
       logical, intent(in)                          :: Unsteady
       logical, intent(in)                          :: Turbulence
@@ -1580,9 +1804,9 @@
       call SharedInitialize
      &  (
      &  MP%SD, ED, MD, PD, TD, VD, QD, TSD, Stokes, Heat, Transport, 
-     &  Maxwell, Unsteady, Turbulence, TurbViscMod, TurbViscCS, 
+     &  Maxwell, Darcy, Unsteady, Turbulence, TurbViscMod, TurbViscCS, 
      &  TurbViscDelta, nbFluid, Adim, OptVar, PrecDeg, ProjDim, 
-     &  FDVEModel, err
+     &  FDVEModel, FDViscoel, err
      &  )
 
       call FluidDynInitialize
@@ -1610,6 +1834,9 @@
      &  (
      &  MP%EM, MP%SD, EMOhm, EMExtForce, EMMixed, EMRegul, EMeps, err
      &  )
+      if(err /= 0) return
+
+      call PorousMediaInitialize(MP%PM, MP%SD, PMExtForce, err)
       if(err /= 0) return
 
 ! GESTION D'INITIALISATION
@@ -1649,6 +1876,9 @@
       if(err /= 0) return
      
       call ElectroMagFinalize(MP%EM, MP%SD,err)
+      if(err /= 0) return
+
+      call PorousMediaFinalize(MP%PM, MP%SD, err)
       if(err /= 0) return
       
       call SharedFinalize(MP%SD, err)
@@ -3475,7 +3705,7 @@
 !======================================================================!
       subroutine AssemblySetup
      &  (
-     &  SD, FD, HT, TR, EM, e, time, SOL, dSOLdt, SOLCj, diff, err
+     &  SD, FD, HT, TR, EM, PM, e, time, SOL, dSOLdt, SOLCj, diff, err
      &  )
       implicit none 
 ! ARGUMENT(S)
@@ -3484,6 +3714,7 @@
       type(HeatData), intent(inout)                :: HT
       type(TransportData), intent(inout)           :: TR
       type(ElectroMagData), intent(inout)          :: EM
+      type(PorousMediaData), intent(inout)         :: PM
       integer, intent(in)                          :: e
       double precision, intent(in)                 :: time
       double precision, dimension(:), intent(in)   :: SOL
@@ -3505,9 +3736,15 @@
       double precision,dimension(3)             :: vddum
       integer                                   :: elNbVert
       integer                                   :: elNbEdge
+      integer                                   :: elNbFace 
       double precision, dimension(:,:), pointer :: elCoord
       character(len=2)                          :: var
-      integer                                   :: elTag
+      integer                                   :: elTag      
+      integer, dimension(:,:), pointer          :: elFaceGraph  =>NULL()
+      integer, dimension(6,4)                 :: FaceNod 
+      integer, dimension(4), parameter        :: NodExclu  = (/4,3,1,2/)
+      double precision                        :: ddum
+      integer                                 :: ind
 
 ! PREPARATION DES DONNEES DE  POUR LES CALCULS SUR LE E-IEME ELEMENT
 
@@ -3517,6 +3754,7 @@
 ! ON VA CHERCHER LA NUMEROTATION LOCALE
       elNbVert = getElNbVert(SD%ED,err)
       elNbEdge = getElNbEdge(SD%ED,err)
+      elNbFace = getElNbFace(SD%ED,err)
       call getMeshElNumbr(SD%MD,e,SD%elNumbr, err)
       call getMeshElVertex(SD%MD,e,SD%elVert,err)
       call getMeshElVertInd(SD%MD,e,SD%elVertInd,err)
@@ -3623,6 +3861,32 @@
      &        )
       endif 
       
+      if(getVarDOF(SD%ED, 'U', err)>0)then
+! L'ORIENTATION DES FACES
+        call getElFaceGraph(SD%ED, elFaceGraph,err)
+        SD%elFaceSign(1:elNbFace) = 
+     &            FaceVectSign(SD%ED,SD%elVertInd,elFaceGraph,elNbFace)
+
+! LES COEFFICIENTS 
+        i = 1
+        j = PM%nbPsiU
+        call getElVarCoef(SD%ED,'U',SD%elNumbr,SOL,PM%U(i:j),err)
+         
+! TRANSFORMATION DES INTERPOLANTS
+        call evalBkVI(PM%UVI, SD%Bk, SD%elFaceSign, err)
+        call evalBkVIGrad(PM%UVI, SD%Bk, SD%elFaceSign, err)
+
+        call getBkVI(PM%UVI, PM%BkPsiU, err)
+        call getBkVIGrad(PM%UVI, PM%BkGradPsiU, err)
+
+! INTERPOLATION DE h EN TOUT POINT DE Quad
+        call InterpBkVI(PM%UVI, PM%U, PM%Uk, err)
+
+! INTERPOLATION DE h EN TOUT POINT DE Quad
+        call InterpBkVIGrad(PM%UVI, PM%U, PM%GradUk, err)
+
+      endif
+      
 !----------------------------------------------------------------------!
 !                       LA TEMPERATURE 
 
@@ -3728,17 +3992,32 @@
 !----------------------------------------------------------------------!
 !                        LA PRESSION
       if(getVarDOF(SD%ED,'P',err)>0)then
+        if(SD%Stokes)then
 ! LES COEFFICIENTS
-         call getElVarCoef(SD%ED,'P',SD%elNumbr,SOL,FD%P,err)
+          call getElVarCoef(SD%ED,'P',SD%elNumbr,SOL,FD%P,err)
             
 ! TRANSFORMATION DES DERIVEES
-         call evalBkNIGrad(FD%PNI, SD%Bk, err)
-         call getNI(FD%PNI, FD%PhiP, err)
-         call getBkNIGrad(FD%PNI, FD%BkGradPhiP, err)
+          call evalBkNIGrad(FD%PNI, SD%Bk, err)
+          call getNI(FD%PNI, FD%PhiP, err)
+          call getBkNIGrad(FD%PNI, FD%BkGradPhiP, err)
 
 ! INTERPOLATION DU GRADIENT DE PRESSION
-         call InterpBkNIGrad(FD%PNI, FD%P, FD%GradPk, err)
+          call InterpBkNIGrad(FD%PNI, FD%P, FD%GradPk, err)
 
+        elseif(SD%Darcy)then
+! LES COEFFICIENTS
+          call getElVarCoef(SD%ED,'P',SD%elNumbr,SOL,PM%P,err)
+            
+! TRANSFORMATION DES DERIVEES
+          call evalBkNIGrad(PM%PNI, SD%Bk, err)
+          call getNI(PM%PNI, PM%PhiP, err)
+          call getBkNIGrad(PM%PNI, PM%BkGradPhiP, err)
+
+! INTERPOLATION DU GRADIENT DE PRESSION
+          call InterpBkNIGrad(PM%PNI, PM%P, PM%GradPk, err)
+
+        endif 
+        
       endif
       
 !----------------------------------------------------------------------!
@@ -3986,6 +4265,19 @@
      &         )
             endif 
          endif
+
+! EQUATION DES MILIEUX POREUX
+         if(SD%Darcy)then 
+            call DiffusionCoefficient
+     &           (
+     &           SD%PD, SD%nbQuad3D, i, ElTag, PM%DiffCoeffk(:,i), err
+     &           )
+
+            call ReactionCoefficient
+     &           (
+     &           SD%PD, SD%nbQuad3D, i, ElTag, PM%ReactCoeffk(:,i), err
+     &           )
+         endif 
       enddo  
  
 ! PRISE EN COMPTE DE LA PSEUDO CONCENTRATION
@@ -4043,6 +4335,18 @@
      &         )
             endif 
          endif
+
+! EQUATION DES MILIEUX POREUX
+         if(SD%Darcy)then 
+            call PseudoConcMerge
+     &           (
+     &            SD%nbQuad3D, TR%FHatk, idum, PM%DiffCoeffk
+     &           )
+            call PseudoConcMerge
+     &           (
+     &            SD%nbQuad3D, TR%FHatk, idum, PM%ReactCoeffk
+     &           )
+         endif 
       endif
       
 ! LA TURBULENCE
@@ -4140,7 +4444,15 @@
      &   SD%nbQuad3D, SD%Quad3DK, time, EM%ExtForcek
      &   )
          if(diff) EM%DExtForcek(1:3,1:ELDOF,1:SD%nbQuad3D) = 0.0d0
-      endif      
+      endif       
+      
+      if(SD%Darcy .and. PM%ExtForce)then 
+        call DarcyExtForce
+     &   (
+     &   SD%nbQuad3D, SD%Quad3DK, time, PM%Forcek
+     &   )
+        if(diff) PM%DForcek(1:ELDOF,1:SD%nbQuad3D) = 0.0d0   
+      endif    
           
       err = OK()
       return
@@ -4150,8 +4462,8 @@
 !======================================================================!
       subroutine ComputeLocalSystem
      &  (
-     &  SD, FD, HT, TR, EM, time, SOL, dSOLdt, SOLCj, buildMat, diff, 
-     &  err
+     &  SD, FD, HT, TR, EM, PM, time, SOL, dSOLdt, SOLCj, buildMat, 
+     &  diff, err
      &  )
       implicit none 
 ! ARGUMENT(S)
@@ -4160,6 +4472,7 @@
       type(HeatData), intent(inout)                :: HT
       type(TransportData), intent(inout)           :: TR
       type(ElectroMagData), intent(inout)          :: EM
+      type(PorousMediaData), intent(inout)         :: PM
       double precision, intent(in)                 :: time
       double precision, dimension(:), intent(in)   :: SOL
       double precision, dimension(:), intent(in)   :: dSOLdt
@@ -4245,6 +4558,7 @@
          idum = MAX(SD%nbFluid - 1, 1)
          
          do i = 1, idum
+          if(.not. SD%Darcy)then 
             call Transport
      &      (
      &      TR%RW, SD%ED, TR%F(:,i), TR%dFdt(:,i), 
@@ -4258,6 +4572,22 @@
      &      SD%elNbFace, SD%FaceNormal, SD%nbQuad2D, SD%Weight2D, 
      &      SD%FaceJac2D, buildmat, diff, SD%elMat, SD%elRHS, err
      &      )
+          elseif(SD%Darcy)then 
+            call PMTransport
+     &      (
+     &      TR%RW, SD%ED, TR%F(:,i), TR%dFdt(:,i), 
+     &      SD%FaceDDLNeighb(1,1,:,:), 
+     &      TR%PhiF, TR%PhiF2D, SD%InflowFace, TR%BkGradPhiF, TR%nbPhiF, 
+     &      TR%Fk(:,i), TR%dFkdt(:,i), TR%GradFk(:,:,i), i, PM%PsiU,
+     &      PM%BkGradPsiU, PM%nbPsiU, PM%Uk, PM%FaceUk, PM%UVI,
+     &      SD%unsteady, SOLCj, time, TR%ExtForce, TR%ExtForcek, 
+     &      TR%DExtForcek, TR%Masse, TR%SUPG, TR%DG, SD%Adim,
+     &      SD%nbQuad3D, SD%Weight3D, SD%absJac3D, SD%elDim, 
+     &      SD%elNbFace, SD%FaceNormal, SD%nbQuad2D, SD%Weight2D, 
+     &      SD%FaceJac2D, buildmat, diff, SD%elMat, SD%elRHS, err
+     &      )
+
+          endif
          enddo
       endif
          
@@ -4274,6 +4604,18 @@
      &   EM%DExtForcek, SD%Adim, SD%nbQuad3D, SD%Weight3D, SD%absJac3D, 
      &   buildmat, diff, SD%elMat, SD%elRHS, err
      &   )
+      endif
+
+! EQUATION MILIEUX POREUX
+      if(SD%Darcy)then 
+        call PorousMedia
+     &  (
+     &   PM%RW, SD%ED, PM%U, PM%BkPsiU, PM%nbPsiU, PM%Uk, PM%BkGradPsiU, 
+     &   PM%P, PM%PhiP, PM%nbPhiP, PM%ExtForce, PM%Forcek, PM%DForcek, 
+     &   PM%DiffCoeffk(:,1), PM%ReactCoeffk(:,1), SD%Adim, SD%nbQuad3D,
+     &   SD%Weight3D, SD%absJac3D, buildmat, diff, SD%elMat, SD%elRHS, 
+     &   err
+     &  )
       endif
       
       err = OK()
@@ -4376,10 +4718,9 @@
 ! INITIALISATION DES DONNES LOCALES
          call AssemblySetup
      &   (
-     &   MP%SD, MP%FD, MP%HT, MP%TR, MP%EM, e, time, SOL, dSOLdt, SOLCj, 
-     &   diff, err
+     &   MP%SD, MP%FD, MP%HT, MP%TR, MP%EM, MP%PM, e, time, SOL, dSOLdt, 
+     &   SOLCj, diff, err
      &   )
-
          if(MP%SD%nbFluid > 1)then
 ! CALCUL DE LA MASSE
             do k = 1, MP%SD%nbQuad3D  
@@ -4436,10 +4777,10 @@
 ! CONSTRUCTION DU SYSTEME ELEMENTAIRE
          call ComputeLocalSystem
      &   (
-     &   MP%SD, MP%FD, MP%HT, MP%TR, MP%EM, time, SOL, dSOLdt, SOLCj, 
-     &   buildMat, diff, err
+     &   MP%SD, MP%FD, MP%HT, MP%TR, MP%EM, MP%PM, time, SOL, dSOLdt, 
+     &   SOLCj, buildMat, diff, err
      &   )
-     
+
 ! ON ASSEMBLE LE TOUT
 ! ASSEMBLAGE POUR LES METHODES PROJETEES
          if(buildMat .and. pkrylov) then
@@ -6833,7 +7174,8 @@ CONTRAITES DE COURRANTS
       integer, dimension(6,4)                 :: FaceNod 
       integer, dimension(4), parameter        :: NodExclu  = (/4,3,1,2/)
       integer, dimension(:,:,:), pointer      :: Neighbor  => NULL()  
-      integer, dimension(:,:), pointer        :: TagFace   => NULL() 
+      integer, dimension(:,:), pointer        :: TagFace   => NULL()        
+      integer, dimension(:,:), pointer        ::elFaceGraph=> NULL()
       double precision                        :: ddum 
       double precision                        :: jac 
       double precision                        :: val 
@@ -6848,6 +7190,7 @@ CONTRAITES DE COURRANTS
       type(SharedData), pointer               :: SD
       type(FluidDynData), pointer             :: FD
       type(TransportData), pointer            :: TR
+      type(PorousMediaData), pointer          :: PM
 
 !     FONCTIONS
       double precision                        :: DNRM2
@@ -6860,6 +7203,7 @@ CONTRAITES DE COURRANTS
       SD => MP%SD 
       FD => MP%FD 
       TR => MP%TR
+      PM => MP%PM
 
 ! ON CONSTRUIT LA TABLE DE CORRESPONDANCE ENTRE LES FACES ET NOEUDS
       FaceNod(1:6,1) = (/1,2,3,5,6,7/)
@@ -6890,6 +7234,7 @@ CONTRAITES DE COURRANTS
       elNbFaceVert = getElNbFaceVert(SD%ED, err)
       call getMeshElNumbr(SD%MD,e,SD%elNumbr, err)
       call getMeshElVertex(SD%MD, e, SD%elVert, err)
+      call getMeshElVertInd(SD%MD,e,SD%elVertInd,err)
       SD%FaceDW(1:3,1:elNbVert) = SD%elVert(1:3,1:elNbVert)
      
       if(SD%isDGP2)then 
@@ -7026,6 +7371,84 @@ CONTRAITES DE COURRANTS
           enddo
           SD%FaceDW(1:3,1) = SD%FaceDW(1:3,1)/SD%nbQuad2D
 
+          SD%FaceDW(5,1) = 
+     &              SD%FaceDW(1,1)*SD%FaceNormal(i,1)+
+     &              SD%FaceDW(2,1)*SD%FaceNormal(i,2)+
+     &              SD%FaceDW(3,1)*SD%FaceNormal(i,3)
+
+! NOTE LES FACES INFLOWS 
+          SD%InflowFace(i) = .false.
+          if(SD%FaceDW(5,1)<0.0d0)then
+            SD%InflowFace(i) = .true.
+            GO = .true.
+          endif 
+
+! ACQUISITION DE LA NUMEROTATION DU OUTFLOW
+! (NECESSAIRE A LA RENUMEROTATION DES ELEMENTS)
+          if(.not. SD%InflowFace(i))then 
+            eA = Neighbor(e,i,1)
+            if(eA/=0)then 
+              RENUM(n) = eA 
+              n = n + 1
+            endif
+          endif
+        enddo 
+
+      elseif(getVarDOF(SD%ED, 'U', err)>0)then 
+! L'ORIENTATION DES FACES
+        call getElFaceGraph(SD%ED, elFaceGraph,err)
+        SD%elFaceSign(1:SD%elNbFace) = 
+     &          FaceVectSign(SD%ED,SD%elVertInd,elFaceGraph,SD%elNbFace)
+
+! LES COEFFICIENTS 
+        i = 1
+        j = PM%nbPsiU
+        call getElVarCoef(SD%ED,'U',SD%elNumbr,SOL,PM%U(i:j),err)
+         
+! TRANSFORMATION DES INTERPOLANTS
+        call evalBkVI(PM%UVI, SD%Bk, SD%elFaceSign, err)
+        call evalBkVIGrad(PM%UVI, SD%Bk, SD%elFaceSign, err)
+
+        call getBkVI(PM%UVI, PM%BkPsiU, err)
+        call getBkVIGrad(PM%UVI, PM%BkGradPsiU, err)
+
+! INTERPOLATION DE h EN TOUT POINT DE Quad
+        call InterpBkVI(PM%UVI, PM%U, PM%Uk, err)
+
+! INTERPOLATION DE h EN TOUT POINT DE Quad
+        call InterpBkVIGrad(PM%UVI, PM%U, PM%GradUk, err)
+        
+        n  = 1
+        GO = .false.
+        do i = 1, SD%elNbFace
+
+! EVALUATION DU CHAMP SUR LES POINTS DE GAUSS DE LA FACE
+!           call getBkVI(PM%UVI2D, PM%BkPsiU, err)
+          call evalVI
+     &         (
+     &          PM%UVI2D, SD%FaceQuad2D(i,1:3,1:SD%nbQuad2D), 
+     &          SD%nbQuad2D, err
+     &         )
+
+          call evalBkVI(PM%UVI2D, SD%Bk, SD%elFaceSign, err)
+
+          call InterpBkVI
+     &         (
+     &          PM%UVI2D, PM%U, PM%FaceUk(1:3,1:SD%nbQuad2D,i), err
+     &         )
+          
+          call DZEROS(3,SD%FaceDW(1:3,1))
+          do j = 1, SD%nbQuad2D
+
+            SD%FaceDW(1,1) = SD%FaceDW(1,1) + 
+     &                                PM%FaceUk(1,j,i)
+            SD%FaceDW(2,1) = SD%FaceDW(2,1) + 
+     &                                PM%FaceUk(2,j,i)
+            SD%FaceDW(3,1) = SD%FaceDW(3,1) + 
+     &                                PM%FaceUk(3,j,i)
+          enddo
+          SD%FaceDW(1:3,1) = SD%FaceDW(1:3,1)/SD%nbQuad2D
+      
           SD%FaceDW(5,1) = 
      &              SD%FaceDW(1,1)*SD%FaceNormal(i,1)+
      &              SD%FaceDW(2,1)*SD%FaceNormal(i,2)+
@@ -7215,7 +7638,6 @@ CONTRAITES DE COURRANTS
      &                  var, TagFace(e,n), SD%FaceElCoord(n,1:3,j), 
      &                  time, flag, val
      &                 )
-
                   if(flag/=0)then
                     SD%FaceDDLNeighb(1,1,idum,n) = val
                     SD%FaceIW(50,idum) = flag
@@ -7262,7 +7684,8 @@ CONTRAITES DE COURRANTS
             enddo
             call DZEROS(TR%nbPhiF, SD%elRHS)
 
-            call Transport
+            if(.not. SD%Darcy)then 
+              call Transport
      &         (
      &      TR%RW, SD%ED, TR%F(:,i), TR%dFdt(:,i),   
      &      SD%FaceDDLNeighb(1,1,:,:), 
@@ -7275,6 +7698,21 @@ CONTRAITES DE COURRANTS
      &      SD%elNbFace, SD%FaceNormal, SD%nbQuad2D, SD%Weight2D, 
      &      SD%FaceJac2D, .true., .false., SD%elMat, SD%elRHS, err
      &         )
+            elseif(SD%Darcy)then 
+              call PMTransport
+     &      (
+     &      TR%RW, SD%ED, TR%F(:,i), TR%dFdt(:,i), 
+     &      SD%FaceDDLNeighb(1,1,:,:), 
+     &      TR%PhiF, TR%PhiF2D, SD%InflowFace, TR%BkGradPhiF, TR%nbPhiF, 
+     &      TR%Fk(:,i), TR%dFkdt(:,i), TR%GradFk(:,:,i), i, PM%PsiU,
+     &      PM%BkGradPsiU, PM%nbPsiU, PM%Uk, PM%FaceUk, PM%UVI,
+     &      SD%unsteady, SOLCj, time, TR%ExtForce, TR%ExtForcek, 
+     &      TR%DExtForcek, TR%Masse, TR%SUPG, TR%DG, SD%Adim,
+     &      SD%nbQuad3D, SD%Weight3D, SD%absJac3D, SD%elDim, 
+     &      SD%elNbFace, SD%FaceNormal, SD%nbQuad2D, SD%Weight2D, 
+     &      SD%FaceJac2D, .true., .false., SD%elMat, SD%elRHS, err
+     &      )
+            endif
 
 ! RESOLUTION 
             call DGSolveMat
@@ -7743,6 +8181,8 @@ CONTRAITES DE COURRANTS
       nullify(SD)
       nullify(FD)
       nullify(TR)
+      nullify(PM)
+      nullify(elFaceGraph)
 
       end subroutine DGElSolveur
 !======================================================================!
@@ -7907,7 +8347,8 @@ CONTRAITES DE COURRANTS
       double precision                              :: jac
       double precision, dimension(3)                :: USOL
       double precision, dimension(3,3)              :: GradUSOL
-      double precision, dimension(3,3)              :: GammaUSOL 
+      double precision, dimension(3,3)              :: GammaUSOL  
+      double precision                              :: DivUSOL
       double precision                              :: TSOL 
       double precision, dimension(3)                :: GradTSOL
       double precision                              :: FSOL 
@@ -7918,7 +8359,9 @@ CONTRAITES DE COURRANTS
       double precision                              :: PSOL 
       double precision                              :: h 
       double precision, dimension(:,:), pointer   :: elCoord => NULL()
-      double precision                              :: time
+      double precision                              :: time       
+      integer, dimension(:,:), pointer          :: elFaceGraph  =>NULL()
+      double precision                              :: ddum
 
       time = 1.0d0
   ! ACQUISITION DES DONNEES
@@ -8052,30 +8495,64 @@ CONTRAITES DE COURRANTS
           enddo
 
         endif
-  ! POUR LA PRESSION 
-        if(getVarDOF(MP%SD%ED,'P',err)>0)then
-          MP%FD%nbPhiP = getNbNI(MP%FD%PNI)
-  ! LES COEFFICIENTS 
-          call getElVarCoef(MP%SD%ED,'P',MP%SD%elNumbr,SOL,MP%FD%P,err)
 
-  ! TRANSFORMATION DES INTERPOLANTS
-          call evalBkNIGrad(MP%FD%PNI, MP%SD%Bk, err)
+! POUR LE CHAMP DE VITESSE U DE DARCY 
+        if(getVarDOF(MP%SD%ED,'U',err)>0)then
 
-  ! INTERPOLATION 
-          call InterpNI(MP%FD%PNI, MP%FD%P, MP%FD%GradPk(:,1), err)
+! L'ORIENTATION DES FACES
+          call getElFaceGraph(MP%SD%ED, elFaceGraph,err)
+          MP%SD%elFaceSign(1:MP%SD%elNbFace) = 
+     & FaceVectSign(MP%SD%ED,MP%SD%elVertInd,elFaceGraph,MP%SD%elNbFace)
 
+! LES COEFFICIENTS 
+          i = 1
+          j = MP%PM%nbPsiU
+          call getElVarCoef
+     &        (MP%SD%ED,'U',MP%SD%elNumbr,SOL,MP%PM%U(i:j),err)
+         
+! TRANSFORMATION DES INTERPOLANTS
+          call evalBkVI(MP%PM%UVI, MP%SD%Bk, MP%SD%elFaceSign, err)
+          call evalBkVIGrad(MP%PM%UVI, MP%SD%Bk, MP%SD%elFaceSign, err)
+
+          call getBkVI(MP%PM%UVI, MP%PM%BkPsiU, err)
+          call getBkVIGrad(MP%PM%UVI, MP%PM%BkGradPsiU, err)
+
+! INTERPOLATION DE h EN TOUT POINT DE Quad
+          call InterpBkVI(MP%PM%UVI, MP%PM%U, MP%PM%Uk, err)
+         
+! INTERPOLATION DE h EN TOUT POINT DE Quad
+          call InterpBkVIGrad(MP%PM%UVI, MP%PM%U, MP%PM%GradUk, err)
+          
           do k = 1, MP%SD%nbQuad3D
-            PSOL = MP%SD%Quad3DK(1,k)**2.0d0!MP%SD%Quad3DK(1,k)**2.0d0
+            ddum = exp(-MP%SD%Quad3DK(1,k)-0.5d0*MP%SD%Quad3DK(2,k)-
+     &              3.0d0*MP%SD%Quad3DK(3,k))       
+            USOL(1) = 1.0d0!3.0d0*ddum
+            
+            USOL(2) = 1.0d0!1.5d0*ddum
 
-            normErrP = normErrP + 
-     &              (MP%FD%GradPk(k,1)-PSOL)**2.0d0*
-     &              MP%SD%weight3D(k)*MP%SD%absJac3D 
+            USOL(3) = 1.0d0!9.0d0*ddum
 
+            DivUSOL = 0.0d0!(-123.0d0/4.0d0)*ddum
 
+            NormErrU(1) = NormErrU(1) + 
+     &         (MP%PM%Uk(1,k)-
+     &         USOL(1))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+            NormErrU(1) = NormErrU(1) + 
+     &         (MP%PM%Uk(2,k)-
+     &         USOL(2))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+            NormErrU(1) = NormErrU(1) + 
+     &         (MP%PM%Uk(3,k)-
+     &         USOL(3))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+            NormErrU(1) = NormErrU(1) +
+     &                      (
+     &     (MP%PM%GradUk(1,1,k)+MP%PM%GradUk(2,2,k)+MP%PM%GradUk(3,3,k))
+     &     - DivUSOL 
+     &                      )**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D 
           enddo
-
         endif
-
   ! POUR LA TEMPERATURE 
 
         if(getVarDOF(MP%SD%ED,'T',err)>0)then
@@ -8145,37 +8622,38 @@ CONTRAITES DE COURRANTS
      &          MP%TR%FNI, MP%TR%F(:,1), MP%TR%GradFk(:,:,1), err
      &         )
   ! ON DEMANDE LA VITESSE DE L'UTILISATEUR
-          call UserDefVar
-     &        (
-     &        'U1', MP%SD%nbQuad3D, MP%SD%Quad3DK, time, MP%FD%Uk(1,:)
-     &        )
+!           call UserDefVar
+!      &        (
+!      &        'U1', MP%SD%nbQuad3D, MP%SD%Quad3DK, time, MP%FD%Uk(1,:)
+!      &        )
      
-          call UserDefVar
-     &        (
-     &        'U2', MP%SD%nbQuad3D, MP%SD%Quad3DK, time, MP%FD%Uk(2,:)
-     &        )
+!           call UserDefVar
+!      &        (
+!      &        'U2', MP%SD%nbQuad3D, MP%SD%Quad3DK, time, MP%FD%Uk(2,:)
+!      &        )
      
-          call UserDefVar
-     &        (
-     &        'U3', MP%SD%nbQuad3D, MP%SD%Quad3DK, time, MP%FD%Uk(3,:)
-     &        )
+!           call UserDefVar
+!      &        (
+!      &        'U3', MP%SD%nbQuad3D, MP%SD%Quad3DK, time, MP%FD%Uk(3,:)
+!      &        )
 
           do k = 1, MP%SD%nbQuad3D
-            FSOL = exp(MP%SD%Quad3DK(1,k) + 
-     &              MP%SD%Quad3DK(2,k) +
-     &              MP%SD%Quad3DK(3,k)+1.0d0)
-
+            FSOL = exp(MP%SD%Quad3DK(1,k) - 
+     &              0.5d0*MP%SD%Quad3DK(2,k) -
+     &              0.5d0*MP%SD%Quad3DK(3,k))
 !             FSOL = exp(MP%SD%Quad3DK(1,k) + 
 !      &              MP%SD%Quad3DK(2,k) +
 !      &              MP%SD%Quad3DK(3,k))
 
-            UDivFSOL = (
-     &                  3.0d0*MP%SD%Quad3DK(1,k)**2.0d0 + 
-     &                  3.0d0*MP%SD%Quad3DK(2,k)**2.0d0 + 
-     &                  3.0d0*MP%SD%Quad3DK(3,k)**2.0d0 + 3.0d0
-     &                 )*exp(MP%SD%Quad3DK(1,k) + 
-     &              MP%SD%Quad3DK(2,k) +
-     &              MP%SD%Quad3DK(3,k) + 1.0d0)
+            UDivFSOL = 0.0d0
+
+!             (
+!      &                  3.0d0*MP%SD%Quad3DK(1,k)**2.0d0 + 
+!      &                  3.0d0*MP%SD%Quad3DK(2,k)**2.0d0 + 
+!      &                  3.0d0*MP%SD%Quad3DK(3,k)**2.0d0 + 3.0d0
+!      &                 )*exp(MP%SD%Quad3DK(1,k) + 
+!      &              MP%SD%Quad3DK(2,k) +
+!      &              MP%SD%Quad3DK(3,k) + 1.0d0)
 
 !             UDivFSOL = (
 !      &                  3.0d0*MP%SD%Quad3DK(1,k)**2.0d0 + 
@@ -8196,7 +8674,7 @@ CONTRAITES DE COURRANTS
      &                MP%FD%Uk(3,k)*MP%TR%GradFk(3,k,1)  
      &               ) - UdivFSOL)**2.0d0*
      &              MP%SD%weight3D(k)*MP%SD%absJac3D*
-     &              0.025d0 
+     &              0.25d0!(1.0d0/6.0d0) 
 
           enddo
 
@@ -8375,6 +8853,61 @@ CONTRAITES DE COURRANTS
 
         endif
 
+  ! POUR LA PRESSION 
+        if(getVarDOF(MP%SD%ED,'P',err)>0 .and. 
+     &                              getVarDOF(MP%SD%ED, 'U1',err)>0)then
+          MP%FD%nbPhiP = getNbNI(MP%FD%PNI)
+  ! LES COEFFICIENTS 
+          call getElVarCoef(MP%SD%ED,'P',MP%SD%elNumbr,SOL,MP%FD%P,err)
+
+  ! TRANSFORMATION DES INTERPOLANTS
+          call evalBkNIGrad(MP%FD%PNI, MP%SD%Bk, err)
+
+  ! INTERPOLATION 
+          call InterpNI(MP%FD%PNI, MP%FD%P, MP%FD%GradPk(:,1), err)
+
+          do k = 1, MP%SD%nbQuad3D
+            PSOL = MP%SD%Quad3DK(1,k)**2.0d0!MP%SD%Quad3DK(1,k)**2.0d0
+
+            normErrP = normErrP + 
+     &              (MP%FD%GradPk(k,1)-PSOL)**2.0d0*
+     &              MP%SD%weight3D(k)*MP%SD%absJac3D 
+
+
+          enddo
+
+        endif
+! POUR LA PRESSION DE DARCY
+        if(getVarDOF(MP%SD%ED, 'P', err)>0 .and. 
+     &                              getVarDOF(MP%SD%ED, 'U',err)>0)then
+          MP%PM%nbPhiP = getNbNI(MP%PM%PNI)
+
+  ! LES COEFFICIENTS 
+          call getElVarCoef
+     &     (
+     &     MP%SD%ED,'P',MP%SD%elNumbr,SOL,MP%PM%P,err
+     &     )
+! INTERPOLATION DE LA VARIABLE
+          call InterpNI(MP%PM%PNI, MP%PM%P, MP%PM%Uk(1,:), err)
+          do k = 1, MP%SD%nbQuad3D
+       PSOL = -MP%SD%Quad3DK(1,k)-MP%SD%Quad3DK(2,k)-MP%SD%Quad3DK(3,k)
+
+!          exp(-MP%SD%Quad3DK(1,k)-0.5d0*MP%SD%Quad3DK(2,k)-
+!      &             3.0d0*MP%SD%Quad3DK(3,k))
+
+!          MP%SD%Quad3DK(1,k)*MP%SD%Quad3DK(2,k)*MP%SD%Quad3DK(3,k)  
+!      &    + MP%SD%Quad3DK(1,k)**3.0d0+MP%SD%Quad3DK(2,k)**3.0d0+
+!      &    MP%SD%Quad3DK(3,k)**3.0d0
+
+!             exp(-MP%SD%Quad3DK(1,k)-MP%SD%Quad3DK(2,k)-
+!      &             MP%SD%Quad3DK(3,k)) !MP%SD%Quad3DK(1,k)**2.0d0+MP%SD%Quad3DK(2,k)**2.0d0+
+!      &             MP%SD%Quad3DK(3,k)**2.0d0
+            normErrP = normErrP + 
+     &         (MP%PM%Uk(1,k)-
+     &         PSOL)**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+          enddo
+
+        endif
       enddo
 
 ! NORME 
@@ -8395,10 +8928,14 @@ CONTRAITES DE COURRANTS
       normErrF = sqrt(normErrF)
       
 ! CHAMP DE VITESSE 
-!       write(6,*) rank, normErrF
       idum = nbProc+1
       call DZEROS(idum, DSEND_BUF) 
-      DSEND_BUF(rank+1) = normErrU(1) + normErrU(2) + normErrU(3)
+      if(getVarDOF(MP%SD%ED, 'U1', err)>0)then
+        DSEND_BUF(rank+1) = normErrU(1) + normErrU(2) + normErrU(3)
+      elseif(getVarDOF(MP%SD%ED, 'U', err)>0)then
+        DSEND_BUF(rank+1) = normErrU(1) 
+      endif
+
       call MPI_ALLREDUCE
      &         (
      &          DSEND_BUF, DRECV_BUF, idum, MPI_DOUBLE,  
@@ -8457,12 +8994,21 @@ CONTRAITES DE COURRANTS
       if(rank==0)then
         write(6,*) ''
         write(6,*) 'NORME DES ERREURS'
-!          write(6,*) 'NORM SUR U   : ', normErrU(1)
-!          write(6,*) 'NORM SUR P   : ', normErrP
-!          write(6,*) 'NORM SUR Tij : ', normErrTij(1)
-!          write(6,*) 'NORM SUR d   : ', normErrd(1)
+        if(getVarDOF(MP%SD%ED, 'U1', err)>0 .or. 
+     &                              getVarDOF(MP%SD%ED, 'U', err)>0)then
+          write(6,*) 'NORM SUR U   : ', normErrU(1)
+        endif
+        if(getVarDOF(MP%SD%ED, 'P', err)>0)then  
+          write(6,*) 'NORM SUR P   : ', normErrP
+        endif
+        if(getVarDOF(MP%SD%ED, 'T11', err)>0)then  
+          write(6,*) 'NORM SUR Tij : ', normErrTij(1)
+          write(6,*) 'NORM SUR d   : ', normErrd(1)
+        endif
   !        write(6,*) 'NORME H1 SUR T   : ', normErrT
-        write(6,*) 'NORME L2 SUR F   : ', normErrF
+        if(getVarDOF(MP%SD%ED, 'F1', err)>0)then 
+          write(6,*) 'NORME L2 SUR F   : ', normErrF
+        endif
       endif 
 
       nullify(elCoord)

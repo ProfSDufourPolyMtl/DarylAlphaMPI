@@ -494,6 +494,33 @@
 !======================================================================!
 !                                                                      !
 !======================================================================!
+      subroutine DarcyExtForce(N, x, t, ExtForce)
+      implicit none 
+! ARGUMENT(S)
+      integer, intent(in)                          :: N
+      double precision, dimension(:,:),intent(in)  :: x
+      double precision, intent(in)                 :: t
+      double precision, dimension(:),intent(out)   :: ExtForce
+      
+! VARIABLES
+      integer                                      :: i 
+
+! EVALUVATION DU TERME DE FORCE EXTERNE UTILISATEUR
+
+! SI VOUS ADIMENSIONALISEZ, VEILLER A CE QUE LE COEFFICIENT 
+! D'ADIMENSIONALISATION SOIT CORRECT.
+
+! RETOURNER LA FORCE EVALUEE AU N POINTS x ET AU TEMPS t
+      do i = 1, N
+         ExtForce(i) = 0.0d0
+      enddo
+
+
+      return
+      end subroutine DarcyExtForce
+!======================================================================!
+!                                                                      !
+!======================================================================!
       function Gravity(t)
       implicit none 
 ! SORTIE 

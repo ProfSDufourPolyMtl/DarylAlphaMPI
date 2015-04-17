@@ -42,6 +42,8 @@
       integer                                   :: nbKnown     = 0
       logical                                   :: disc        = .false.
       logical                                   :: vect        = .false.
+      logical                                   :: EdgeVect    = .false.
+      logical                                   :: FaceVect    = .false.
       end type MeshVar           
 !======================================================================!
 !                                                                      !
@@ -250,7 +252,8 @@
       private                             :: getNodeSOL
       private                             :: getNbGeoNodeFromFile      
       private                             :: getVectFlag
-      private                             :: getVectSOL      
+      private                             :: getVectSOLNedelec    
+      private                             :: getVectSOLRaviartThomas        
       private                             :: BuildSurfaceElement
       private                             :: SomeSetup
       private                             :: ConnectAnalyse
@@ -316,6 +319,14 @@
          VMD%Var(ID)%vect = 
      &      isVectorialVar(VMD%ED,trim(VMD%VarName(i)),err)
          VMD%Var(ID)%disc = isDiscVar(VMD%ED,trim(VMD%VarName(i)),err)
+         VMD%Var(ID)%EdgeVect = isEdgeVectorialVar
+     &                         (
+     &                          VMD%ED, trim(VMD%VarName(i)), err
+     &                         )
+         VMD%Var(ID)%FaceVect = isFaceVectorialVar
+     &                         (
+     &                          VMD%ED, trim(VMD%VarName(i)), err
+     &                         )
 
       enddo
       
@@ -349,6 +360,8 @@
          VMD%Var(ID)%nbKnown    = 0
          VMD%Var(ID)%disc = .false.         
          VMD%Var(ID)%vect = .false.
+         VMD%Var(ID)%EdgeVect = .false.
+         VMD%Var(ID)%FaceVect = .false.
       enddo
       
       deallocate(VMD%Var)
@@ -651,7 +664,6 @@
       endif 
 
 ! DESALLOCATION
-      
       if(associated(VMD%SurfElTag)) then 
          deallocate(VMD%SurfElTag)
          nullify(VMD%SurfElTag)
@@ -1440,6 +1452,9 @@
       integer                                   :: elNbNode     = 0
       integer                                   :: elNbDNode    = 0
       integer                                   :: elNbTotNode  = 0
+      integer                                   :: elNbVect     = 0 
+      integer                                   :: offSet       = 0
+      integer                                   :: idum         = 0
       
       double precision, dimension(3,8)          :: elVert       = 0
       double precision, dimension(:,:), pointer :: elCoord      =>NULL()
@@ -1468,25 +1483,32 @@
       elNbVert = getElNbVert(VMD%ED, err)
       elNbNode = getVarElNbNode(VMD%ED, '', err)
       elNbDNode= getVarElNbDNode(VMD%ED, '', err)
-      elNbTotNode = elNbNode+elNbDNode
-
+      elNbVect = getVarElNbVect(VMD%ED, '', err)
+      elNbTotNode = elNbNode+elNbVect+elNbDNode
+      offSet = elNbNode + elNbVect 
       call getElCoord(VMD%ED, elCoord,err)
 
 ! AJOUT DES NOEUDS A DANS COORD
       do i=1, VMD%nbElement
          do j = elNbVert+1, elNbTotNode
-            m = VMD%connect(j,i)
-            if(j>elNbNode) m = m+VMD%nbNode - elNbDNode*VMD%nbElement 
-            do k = 1, elNbVert
-               elVert(1:3,k) = VMD%coord(1:3,VMD%connect(k,i))
-            enddo
+! ON EVITE LES DDLS VECTORIELS 
+            if(j <= elNbNode .or. j > offSet)then 
+               m = VMD%connect(j,i)
+               if(j>offSet) m = m+VMD%nbNode - elNbDNode*VMD%nbElement 
+               do k = 1, elNbVert
+                  elVert(1:3,k) = VMD%coord(1:3,VMD%connect(k,i))
+               enddo
 
-            if(toFill(m))then
-               call el2ElK
-     &         (
-     &         elCoord(:,j),elVert(1:3,1:elNbVert),VMD%coord(:,m),err
-     &         )
-               toFill(m) = .false.
+               if(toFill(m))then
+                  idum = j 
+! ON PREND EN COMPTE LES DDLS VECTORIELS S'IL Y EN A 
+                  if(j>offSet) idum = j - elNbVect 
+                  call el2ElK
+     &            (
+     &         elCoord(:,idum),elVert(1:3,1:elNbVert),VMD%coord(:,m),err
+     &            )
+                  toFill(m) = .false.
+               endif
             endif
          enddo
       enddo 
@@ -2374,6 +2396,7 @@
          enddo
 
       enddo
+
       nullify(elFaceGraph)
       end subroutine  BuildSurfaceElement
 !======================================================================!
@@ -2498,13 +2521,20 @@
             do i = VMD%Var(ID)%nbDOF, 1, -1
                flag = 0
                if(VMD%Var(ID)%vect)then
-                  if(VMD%nbEdgeTag(i) /= 0) then
+                  if(VMD%nbEdgeTag(i)/=0 .and. VMD%Var(ID)%EdgeVect)then
                      flag = getVectFlag
      &               (
      &               VMD%Var(ID)%Name,VMD%EdgeTag(:,i),VMD%nbEdgeTag(i),
      &               (/0.0d0,0.0d0,0.0d0/)
      &               )
-                  endif              
+                  endif            
+                  if(VMD%nbFaceTag(i)/=0 .and. VMD%Var(ID)%FaceVect)then
+                     flag = getVectFlag
+     &               (
+     &               VMD%Var(ID)%Name,VMD%FaceTag(:,i),VMD%nbFaceTag(i),
+     &               (/0.0d0,0.0d0,0.0d0/)
+     &               )
+                  endif       
                elseif(.not. VMD%Var(ID)%disc)then
                   if(VMD%nbNodeTag(i) /= 0)then
                      flag = getNodeFlag
@@ -2541,10 +2571,10 @@
 
 ! NUMEROTATION DES DDL INCONNUS
 ! POUR LES VARIABLES DISCONTINUES (DG) ON CONSIDERE QUE TOUS LES DDL SONT CONNUS
-      if(.not. VMD%Var(ID)%disc)then
-         VMD%nbUnknown = 0
-         do n = 1, VMD%nbVar
-            ID = getVarID(VMD%VarName(n),err)
+      VMD%nbUnknown = 0
+      do n = 1, VMD%nbVar
+         ID = getVarID(VMD%VarName(n),err)
+         if(.not. VMD%Var(ID)%disc)then
             do j = 1, VMD%Var(ID)%nbDOF
                if(VMD%Var(ID)%numbr(j) == 0)then
                   if(VMD%Var(ID)%vect)then         
@@ -2562,8 +2592,8 @@
                   endif
                endif
             enddo 
-         enddo
-      endif
+         endif
+      enddo
       
 ! CONTRACTION DE DDL
       if(VMD%isPeriodic)then
@@ -2775,7 +2805,7 @@
 !======================================================================!
 !                                                                      !
 !======================================================================!
-      double precision function getVectSOL
+      double precision function getVectSOLNedelec
      &   (
      &   var, tagList, nbTag, Quad, Weight, nbQuad, coord1, coord2, t
      &   )
@@ -2821,14 +2851,14 @@
       enddo
 
 ! ON "PROJECTE" POUR OBTENIR LE COEFFICIENT
-      getVectSOL  = 0.0d0
+      getVectSOLNedelec  = 0.0d0
       if(flag0 > 0)then
          vect = coord2 - coord1      
          do k = 1, nbQuad
             coord = coord1+Quad(1,k)*vect     
             call Dirichlet(trim(var), tag, coord, t, flag0, dtmp)
             
-            getVectSOL = getVectSOL 
+            getVectSOLNedelec = getVectSOLNedelec 
      &                +(vect(1)*dtmp(1)
      &                + vect(2)*dtmp(2)
      &                + vect(3)*dtmp(3))*Weight(k)
@@ -2836,7 +2866,7 @@
       endif
 
       return 
-      end function getVectSOL
+      end function getVectSOLNedelec
 !======================================================================!
 !                                                                      !
 !======================================================================!
@@ -2915,65 +2945,68 @@
      &      )
          
 ! TAGAGE DES NOEUDS SUR LES ARRETES
-            EdgeId = getGraphEdgeId(VMD%EdgeGraph,vert(1),vert(2),err)
-            do k = 1, elNbEdgeNode
-               nodeNum = EdgeNodeOffset+(EdgeId-1)*elNbEdgeNode+k
+            if(.not. isEmptyEdgeGraph(VMD%EdgeGraph) .and. tag /= 0)then
+               EdgeId =getGraphEdgeId(VMD%EdgeGraph,vert(1),vert(2),err)
+               do k = 1, elNbEdgeNode
+                  nodeNum = EdgeNodeOffset+(EdgeId-1)*elNbEdgeNode+k
+                  call addTag
+     &            (
+     &         tag, VMD%nodeTag(:,nodeNum), VMD%nbNodeTag(nodeNum), err
+     &            )
+               enddo
+
                call addTag
      &         (
-     &         tag, VMD%nodeTag(:,nodeNum), VMD%nbNodeTag(nodeNum), err
+     &         tag, VMD%edgeTag(:,EdgeId), VMD%nbEdgeTag(EdgeID), err
      &         )
-            enddo
 
-            call addTag
-     &      (
-     &      tag, VMD%edgeTag(:,EdgeId), VMD%nbEdgeTag(EdgeID), err
-     &      )
-
-            EdgeId = getGraphEdgeId(VMD%EdgeGraph,vert(2),vert(3),err)
-            do k = 1, elNbEdgeNode
-               nodeNum = EdgeNodeOffset+(EdgeId-1)*elNbEdgeNode+k
-               call addTag
-     &         (
+               EdgeId =getGraphEdgeId(VMD%EdgeGraph,vert(2),vert(3),err)
+               do k = 1, elNbEdgeNode
+                  nodeNum = EdgeNodeOffset+(EdgeId-1)*elNbEdgeNode+k
+                  call addTag
+     &            (
      &         tag, VMD%nodeTag(:,nodeNum), VMD%nbNodeTag(nodeNum), err
-     &         )
-            enddo
+     &            )
+               enddo
             
-            call addTag
-     &      (
-     &      tag,VMD%edgeTag(:,EdgeId), VMD%nbEdgeTag(EdgeID), err
-     &      )
-
-            EdgeId = getGraphEdgeId(VMD%EdgeGraph,vert(3),vert(1),err)
-            do k = 1, elNbEdgeNode
-               nodeNum = EdgeNodeOffset+(EdgeId-1)*elNbEdgeNode+k
                call addTag
      &         (
-     &         tag, VMD%nodeTag(:,nodeNum), VMD%nbNodeTag(nodeNum), err
+     &         tag,VMD%edgeTag(:,EdgeId), VMD%nbEdgeTag(EdgeID), err
      &         )
-            enddo
+
+               EdgeId =getGraphEdgeId(VMD%EdgeGraph,vert(3),vert(1),err)
+               do k = 1, elNbEdgeNode
+                  nodeNum = EdgeNodeOffset+(EdgeId-1)*elNbEdgeNode+k
+                  call addTag
+     &            (
+     &          tag, VMD%nodeTag(:,nodeNum), VMD%nbNodeTag(nodeNum), err
+     &            )
+               enddo
             
-            call addTag
-     &      (
-     &      tag,VMD%edgeTag(:,EdgeId), VMD%nbEdgeTag(EdgeID), err
-     &      )
+               call addTag
+     &         (
+     &            tag,VMD%edgeTag(:,EdgeId), VMD%nbEdgeTag(EdgeID), err
+     &         )
+            endif
 
 ! ! TAGAGE DES NOEUDS SUR LES FACES
-            FaceId = getGraphFaceId(VMD%FaceGraph, vert, err)
+            if(.not. isEmptyFaceGraph(VMD%FaceGraph) .and. tag /= 0)then
+               FaceId = getGraphFaceId(VMD%FaceGraph, vert, err)
 
-            do k = 1, elNbFaceNode
-               nodeNum = FaceNodeOffset+(FaceId-1)*elNbFaceNode+k
+               do k = 1, elNbFaceNode
+                  nodeNum = FaceNodeOffset+(FaceId-1)*elNbFaceNode+k
+                  call addTag
+     &            (
+     &         tag, VMD%nodeTag(:,nodeNum), VMD%nbNodeTag(nodeNum), err
+     &            )
+               enddo
+           
                call addTag
      &         (
-     &         tag, VMD%nodeTag(:,nodeNum), VMD%nbNodeTag(nodeNum), err
+     &         tag,VMD%FaceTag(:,FaceId), VMD%nbFaceTag(FaceID), err
      &         )
-            enddo
-           
-            call addTag
-     &      (
-     &      tag,VMD%FaceTag(:,FaceId), VMD%nbFaceTag(FaceID), err
-     &      )
+            endif
          endif
-
       enddo
 
       err = OK()
@@ -3862,9 +3895,11 @@
 !              CORRESPONDANCE. DE TOUTE MANIERE, LES COMPOSANTES ONT LE 
 !              MEME NOMBRE DE DDL
       if(InterpTypeF>=InterpTypeTau)then
-         elOffSet = getVarElNbNode(VMD%ED,'',err) + 1
+         elOffSet = getVarElNbNode(VMD%ED,'',err) + 
+     &              getVarElNbVect(VMD%ED,'', err) + 1
       else
-         elOffSet = getVarElNbNode(VMD%ED,'',err) + 1 
+         elOffSet = getVarElNbNode(VMD%ED,'',err) + 
+     &              getVarElNbVect(VMD%ED,'', err) + 1 
       endif
 ! ET S'ASSURER QUE P2 PEUT ETRE BIEN CALCULE QUI A ASSEZ DE NOEUDS (SOMMET ET ARRETE)
 ! IL FAUT CHOISIR LE OFFSET DE SORTE QU'IL COMMENCE AU PLUS RICHE
@@ -4018,6 +4053,7 @@
      &                      (elNbVert*(i-1)+elNbVert),j)= vectFace
                VMD%FT%ElNumP((elNbVert*(i-1)+1):
      &                      (elNbVert*(i-1)+elNbVert),j)= vectFaceAssEl
+       
             endif
 
           enddo
@@ -4104,6 +4140,102 @@
       err = OK()
       return
       end function isMeshVarDisc
+!======================================================================!
+!                                                                      !
+!======================================================================! 
+      double precision function getVectSOLRaviartThomas
+     &   (
+     &   var, tagList, nbTag, Quad2D, Weight2D, nbQuad2D, coord1,  
+     &   coord2, coord3, ind1, ind2, ind3, t, err
+     &   )
+      implicit none 
+
+! ARGUMENT(S)
+      character(len=*), intent(in)                    :: var
+      integer, dimension(:), intent(in)               :: tagList
+      integer, intent(in)                             :: nbTag
+      double precision, dimension(:,:), intent(in)    :: Quad2D
+      double precision, dimension(:), intent(in)      :: Weight2D
+      integer, intent(in)                             :: nbQuad2D
+      double precision, dimension(:), intent(in)      :: coord1
+      double precision, dimension(:), intent(in)      :: coord2
+      double precision, dimension(:), intent(in)      :: coord3
+      integer, intent(in)                             :: ind1
+      integer, intent(in)                             :: ind2
+      integer, intent(in)                             :: ind3
+      double precision, intent(in)                    :: t
+      integer                                         :: err
+
+! VARIABLE(S)
+      integer                                   :: i
+      integer                                   :: k
+      integer                                   :: flag0
+      integer                                   :: flag1
+      integer                                   :: tag
+      double precision                          :: ddum 
+      double precision, dimension(3)            :: dtmp    
+      double precision, dimension(3)            :: normalVect
+      double precision, dimension(3)            :: coord
+      double precision, dimension(3)            :: baryFaceCoord 
+      double precision, dimension(3,3)          :: TriaVert 
+      integer, dimension(4), parameter          :: NodExclu =(/4,3,1,2/)
+      double precision                          :: sign
+      double precision                          :: jac2D 
+      character(len=32)                         :: message
+
+! RECHERCHE DU FLAG
+      i       = 1
+      flag0   = 0
+      flag1   = 0
+      tag     = 0
+
+! DIRICHLET VECTORIEL
+      do i = 1, nbTag 
+         call Dirichlet(trim(var),tagList(i),coord1,t,flag1,dtmp)
+! PRIORITE AU FLAG LE PLUS ELEVE.
+! EN D'AUTRES TERMES UNE CONDITION MUNIE D'UN FLAG PLUS ELEVE
+! PRIME SUR LES AUTRES.
+         if(flag1 > flag0)then
+            flag0 = flag1
+            tag   = tagList(i)
+         endif
+      enddo
+! ATTENTION : ON NE REORDONNE PAS LES SOMMETS POUR QUE CE SOIT 
+!             CONSISTANT AVEC LES FONCTIONS TESTS. DANS L'INTERPOLATION,
+!             ON TIENDRA COMPTE DU SIGNE.
+
+! ON "PROJECTE" POUR OBTENIR LE COEFFICIENT
+      getVectSOLRaviartThomas  = 0.0d0
+      triaVert(:,1) = coord1 
+      triaVert(:,2) = coord2 
+      triaVert(:,3) = coord3
+
+      if(flag0 > 0)then
+         jac2D = AreaJacobian(triaVert, normalVect)  
+
+! ACQUISITION DU SIGNE VENANT DE LA CONVENTION DE L'ORIENTATION
+         sign = FaceVectSign(ind1,ind2,ind3)
+
+! TRANSFERT DES POINTS DE GAUSS DU TRIANGLE 2D SUR LA FACE DU
+! TETRAEDRE 
+         do k = 1, nbQuad2D
+            call El2DEl3DK
+     &           (
+     &            Quad2D(:,k), triaVert, coord, err
+     &           ) 
+            call Dirichlet(trim(var), tag, coord, t, flag0, dtmp)
+            
+            getVectSOLRaviartThomas = getVectSOLRaviartThomas 
+     &                 + (normalVect(1)*dtmp(1)
+     &                 +  normalVect(2)*dtmp(2)
+     &                 +  normalVect(3)*dtmp(3))*Weight2D(k)
+         enddo
+         getVectSOLRaviartThomas=getVectSOLRaviartThomas*sign*abs(jac2D)
+         getVectSOLRaviartThomas = 2.0d0*getVectSOLRaviartThomas
+      endif
+
+      return 
+      end function getVectSOLRaviartThomas
 !======================================================================!
 !                                                                      !
 !======================================================================!
@@ -4290,7 +4422,6 @@
          close(IOS_MESH)
          if(idum == 1)then 
             call ReadPartition(MD, VMD, err)  
-           
          else
             call METIS_PartMeshNodal
      &      (
@@ -4436,7 +4567,8 @@
       character(len=16)                :: filename
       integer                          :: a
       integer                          :: j
-      integer                          :: rank ! debug
+      integer                          :: rank 
+      
       call MPI_COMM_RANK(MPI_COMM_WORLD,rank,err)
 
 ! INITIALISATION
@@ -4546,19 +4678,7 @@
      &   "|       * Restriction des coordonnees geometriques          |"
       call RestrictNode(MD, GLB, LOC, NodeRenum, err)     
       if(err /= OK()) return
-!       
-!        do i = 1, LOC%nbElement
-!          a = MD%eperm(MD%epart(rank+1)+i-1)
-!          
-!          do j = 1, size(LOC%connect,1)
-!             write(991+rank,*) LOC%coord(1,LOC%connect(j,i)),            
-!      & LOC%coord(2,LOC%connect(j,i)),LOC%coord(3,LOC%connect(j,i))
-!      
-!          write(993+rank,*) GLB%coord(1,GLB%connect(j,a)),
-!      & GLB%coord(2,GLB%connect(j,a)),GLB%coord(3,LOC%connect(j,a))
-! 
-!          enddo
-!       enddo
+
 ! ON S'ARRANGE POUR QUE TOUS LES JACOBIENS SOIENT POSITIFS
 ! CALCUL DES JACOBIENS ET COMMUTATION DE 2 NOEUDS SI NECESSAIRE
 ! POUR EN ASSURER LA POSITIVITE.  IL EST IMPORTANT DE FAIRE 
@@ -4568,31 +4688,13 @@
       if(message) write(IOS_STDOUT,'(a)') 
      &   "|       * Restriction de la table des elements de surface   |"
       call RestrictSurfaceElement(MD, GLB, LOC, NodeRenum, ElRenum, err)
-!          do i = 1, LOC%nbElement
-!          a = MD%eperm(MD%epart(rank+1)+i-1)
-!          do j = 1, size(LOC%connect,1)
-!             write(981+rank,*) LOC%coord(1,LOC%connect(j,i)),
-!      & LOC%coord(2,LOC%connect(j,i)),LOC%coord(3,LOC%connect(j,i))
-!          write(983+rank,*) GLB%coord(1,GLB%connect(j,a)),
-!      & GLB%coord(2,GLB%connect(j,a)),GLB%coord(3,GLB%connect(j,a))
-! 
-!          enddo
-!       enddo
+
 ! COMPLETION DE LA TABLE DE CONNECTIVITE
       if(message) write(IOS_STDOUT,'(a)') 
      &   "|       * Completion de la table de connectivite            |"
       call FillConnect(LOC, err)
       if(err /= OK()) return
-!          do i = 1, LOC%nbElement
-!          a = MD%eperm(MD%epart(rank+1)+i-1)
-!          do j = 1, size(LOC%connect,1)
-!             write(971+rank,*) LOC%coord(1,LOC%connect(j,i)),
-!      & LOC%coord(2,LOC%connect(j,i)),LOC%coord(3,LOC%connect(j,i))
-!          write(973+rank,*) GLB%coord(1,GLB%connect(j,a)),
-!      & GLB%coord(2,GLB%connect(j,a)),GLB%coord(3,LOC%connect(j,a))
-! 
-!          enddo
-!       enddo
+
 ! COMPLETION DE LA TABLE DES COORDONNEES
       if(message) write(IOS_STDOUT,'(a)') 
      &   "|       * Completion de la table des coordonnees            |"
@@ -7584,10 +7686,17 @@
       integer                                   :: ID
       integer                                   :: e1
       integer                                   :: e2
+      integer                                   :: f1 
+      integer                                   :: f2 
+      integer                                   :: f3
       double precision                          :: val          = 0.0d0
       integer                                   :: nbQuad       = 0
       double precision, dimension(:,:), pointer :: Quad        => NULL()
       double precision, dimension(:), pointer   :: Weight      => NULL()
+      integer                                   :: nbQuad2D     = 0 
+      double precision, dimension(:,:), pointer :: Quad2D      => NULL()
+      double precision, dimension(:), pointer   :: Weight2D    => NULL()
+      double precision, dimension(3,4)          :: elVert
       
 ! VERIFICATION
       if(.not. MD%INITIALIZED)then
@@ -7603,6 +7712,9 @@
       nbQuad = getQuadNbPoint(MD%LOC%QD,1,err)
       call getQuadPoint(MD%LOC%QD,1,Quad,err)
       call getQuadWeight(MD%LOC%QD,1,Weight,err)
+      nbQuad2D = getQuadNbPoint(MD%LOC%QD,2,err)
+      call getQuadPoint(MD%LOC%QD,2,Quad2D,err)
+      call getQuadWeight(MD%LOC%QD,2,Weight2D,err)
 
 ! RECHERCHE DES DDL CONNUS
       do n = MD%LOC%nbVar, 1, -1
@@ -7611,15 +7723,31 @@
             do i = 1, MD%LOC%Var(ID)%nbDOF
                if(MD%LOC%Var(ID)%numbr(i)>MD%LOC%nbUnknown)then 
                   if(MD%LOC%Var(ID)%vect) then
-                     if(MD%LOC%nbEdgeTag(i)>0)then 
+                     if(MD%LOC%nbEdgeTag(i)>0 .and. 
+     &                                      MD%LOC%Var(ID)%EdgeVect)then 
                         e1  = MD%LOC%EdgeVert(1,i)
                         e2  = MD%LOC%EdgeVert(2,i)
                         
-                        val = getVectSOL
+                        val = getVectSOLNedelec
      &                  (
      &                  MD%LOC%Var(ID)%name, MD%LOC%EdgeTag(:,i),  
      &                  MD%LOC%nbEdgeTag(i), Quad, Weight, nbQuad,  
      &                  MD%LOC%coord(:,e1), MD%LOC%coord(:,e2), t
+     &                  )
+                        SOL(MD%LOC%Var(ID)%numbr(i)) = val
+                     endif
+                     if(MD%LOC%nbFaceTag(i)>0 .and. 
+     &                                      MD%LOC%Var(ID)%FaceVect)then
+                        f1  = MD%LOC%FaceVert(1,i)
+                        f2  = MD%LOC%FaceVert(2,i)
+                        f3  = MD%LOC%FaceVert(3,i)
+
+                        val = getVectSOLRaviartThomas
+     &                  (
+     &                  MD%LOC%Var(ID)%name, MD%LOC%FaceTag(:,i), 
+     &                  MD%LOC%nbFaceTag(i), Quad2D, Weight2D, nbQuad2D, 
+     &                  MD%LOC%coord(:,f1), MD%LOC%coord(:,f2), 
+     &                  MD%LOC%coord(:,f3), f1, f2, f3, t, err
      &                  )
                         SOL(MD%LOC%Var(ID)%numbr(i)) = val
                      endif
@@ -7641,6 +7769,8 @@
  
       nullify(Quad)
       nullify(Weight)
+      nullify(Quad2D)
+      nullify(Weight2D)
 
       err = OK()
       return
@@ -7668,6 +7798,9 @@
       integer                                   :: nbQuad       = 0
       double precision, dimension(:,:), pointer :: Quad        => NULL()
       double precision, dimension(:), pointer   :: Weight      => NULL()
+      integer                                   :: nbQuad2D     = 0 
+      double precision, dimension(:,:), pointer :: Quad2D      => NULL()
+      double precision, dimension(:), pointer   :: Weight2D    => NULL()
       
       double precision, dimension(3)            :: vect       = 0.0d0
       double precision, dimension(3)            :: dtmp
@@ -7677,6 +7810,17 @@
       double precision                          :: SolInit
       integer                                   :: offSet
       integer                                   :: elNbDNode
+      double precision, dimension(3,3)          :: TriaVert 
+      double precision, dimension(3)            :: normalVect
+      double precision                          :: ddum 
+      logical                                   :: isEdgeVect
+      logical                                   :: isFaceVect 
+      integer                                   :: f1 
+      integer                                   :: f2 
+      integer                                   :: f3
+      double precision                          :: sign 
+      double precision                          :: jac2D
+
 ! VERIFICATION
       if(.not. MD%INITIALIZED)then
          SOL = 0.0d0
@@ -7690,6 +7834,9 @@
       nbQuad = getQuadNbPoint(MD%LOC%QD,1,err)
       call getQuadPoint(MD%LOC%QD,1,Quad,err)
       call getQuadWeight(MD%LOC%QD,1,Weight,err)
+      nbQuad2D = getQuadNbPoint(MD%LOC%QD,2,err)
+      call getQuadPoint(MD%LOC%QD,2,Quad2D,err)
+      call getQuadWeight(MD%LOC%QD,2,Weight2D,err)
 
 ! ATTENTION : POUR LE MOMENT, ON NE GERE PAS DEUX VARIABLES DG EN MEME 
 !             TEMPS 
@@ -7697,6 +7844,10 @@
 ! RECHERCHE DES DDL CONNUS
       do n = MD%LOC%nbVar, 1, -1
          ID =  getVarID(MD%LOC%VarName(n),err)
+         isEdgeVect = .false.
+         isFaceVect = .false.
+         isEdgeVect =isEdgeVectorialVar(MD%LOC%ED,MD%LOC%VarName(n),err)
+         isFaceVect =isFaceVectorialVar(MD%LOC%ED,MD%LOC%VarName(n),err)
          if(MD%LOC%Var(ID)%disc)then
             elNbDNode = 
      &         getVarElNbDNode(MD%LOC%ED,trim(MD%LOC%Var(ID)%name),err)
@@ -7704,31 +7855,72 @@
          endif
          do i = 1, MD%LOC%Var(ID)%nbDOF
             if(MD%LOC%Var(ID)%vect) then
-               if(MD%LOC%Var(ID)%numbr(i)<=MD%LOC%nbUnknown .or. 
-     &            MD%LOC%nbEdgeTag(i)==0)then  
+               if(isEdgeVect)then 
+                  if(MD%LOC%Var(ID)%numbr(i)<=MD%LOC%nbUnknown .or. 
+     &               MD%LOC%nbEdgeTag(i)==0)then  
         
-                  e1 = MD%LOC%EdgeVert(1,i)
-                  e2 = MD%LOC%EdgeVert(2,i)
+                     e1 = MD%LOC%EdgeVert(1,i)
+                     e2 = MD%LOC%EdgeVert(2,i)
                      
-                  coord1  = MD%LOC%coord(:,e1) 
-                  coord2  = MD%LOC%coord(:,e2) 
-                  vect    = coord2 - coord1
+                     coord1  = MD%LOC%coord(:,e1) 
+                     coord2  = MD%LOC%coord(:,e2) 
+                     vect    = coord2 - coord1
                      
-                  SolInit = 0.0d0
-                  do k = 1, nbQuad
-                     coord = coord1+Quad(1,k)*vect
+                     SolInit = 0.0d0
+                     do k = 1, nbQuad
+                        coord = coord1+Quad(1,k)*vect
 
-                     call InitialSolution
-     &               (
-     &               trim(MD%LOC%Var(ID)%name),coord,dtmp
-     &               )
-                     SolInit = SolInit 
+                        call InitialSolution
+     &                  (
+     &                  trim(MD%LOC%Var(ID)%name),coord,dtmp
+     &                  )
+                        SolInit = SolInit 
      &                      +(vect(1)*dtmp(1)
      &                      + vect(2)*dtmp(2)
      &                      + vect(3)*dtmp(3))*Weight(k)
-                  enddo
-                  SOL(MD%LOC%Var(ID)%numbr(i)) = SolInit
+                     enddo
+                     SOL(MD%LOC%Var(ID)%numbr(i)) = SolInit
+                  endif
                endif
+
+              if(isFaceVect)then  
+                if(MD%LOC%Var(ID)%numbr(i)<=MD%LOC%nbUnknown .or. 
+     &            MD%LOC%nbFaceTag(i)==0)then  
+
+                  f1  = MD%LOC%FaceVert(1,i)
+                  f2  = MD%LOC%FaceVert(2,i)
+                  f3  = MD%LOC%FaceVert(3,i)
+                     
+                  triaVert(:,1) = MD%LOC%coord(:,f1) 
+                  triaVert(:,2) = MD%LOC%coord(:,f2) 
+                  triaVert(:,3) = MD%LOC%coord(:,f3)
+
+! ACQUISITION DU SIGNE VENANT DE LA CONVENTION DE L'ORIENTATION
+                  sign = FaceVectSign(f1,f2,f3)   
+
+                  jac2D = AreaJacobian(triaVert, normalVect)   
+                  SolInit = 0.0d0
+                  do k = 1, nbQuad2D
+                    call El2DEl3DK
+     &                   (
+     &                    Quad2D(:,k), triaVert, coord, err
+     &                   ) 
+
+                    call InitialSolution
+     &               (
+     &               trim(MD%LOC%Var(ID)%name),coord,dtmp
+     &               )
+                    SolInit = SolInit 
+     &                       + (normalVect(1)*dtmp(1)
+     &                       +  normalVect(2)*dtmp(2)
+     &                       +  normalVect(3)*dtmp(3))*Weight2D(k)
+                  enddo
+                  SolInit = SolInit*sign*abs(jac2D)*2.0d0
+                  SOL(MD%LOC%Var(ID)%numbr(i))=SolInit
+                endif
+              endif
+
+
             elseif(MD%LOC%Var(ID)%disc)then
 
                   call InitialSolution
@@ -8062,6 +8254,7 @@
       integer                                :: offSetLocDGGeoNode
       integer                                :: offSetDGElNode
       integer                                :: nbGlbDGDDLShare
+      integer                                :: nbElVect
       integer, dimension(:), pointer         :: RestSharedNode => NULL() 
       integer, dimension(:), pointer         :: ExpSharedNode  => NULL()
       integer, dimension(:), pointer         :: offSetVarDG    => NULL()
@@ -8078,8 +8271,10 @@
       idum1    = getElVarNbEdgeNode(LOC%ED,'',err)
       idum2    = getElVarNbFaceNode(LOC%ED,'',err)
       idum3    = getElVarNbIntNode(LOC%ED,'',err)
+      nbElVect = getVarElNbVect(LOC%ED, '', err)
       offSetDGElNode = nbElVert + idum1*nbElEdge + idum2*elNbFace +  
-     &                 idum3 !nbElVert+nbElEdge
+     &                 idum3 + nbElVect !nbElVert+nbElEdge
+
       if(GLB%FT%isP2)then
          nbGlbNode = (nbElVert+nbElEdge)*GLB%nbElement
          nbLocNode = (nbElVert+nbElEdge)*LOC%nbElement
@@ -8134,32 +8329,6 @@
 !          TYPES DE NOEUD, JE VOUS SUGGERE D'EMPLOYER LA MEME LOGIQUE.
 
 
-!       do i = 1, GLB%nbElement
-!       write(911,*)  GLB%connect(11,i), 
-!      &  GLB%connect(12,i),GLB%connect(13,i), GLB%connect(14,i),
-!      &  GLB%connect(15,i), GLB%connect(16,i),GLB%connect(17,i), 
-!      &  GLB%connect(18,i), GLB%connect(19,i), GLB%connect(20,i)
-!          write(950,*) MD%eMetisPart(i)
-!       enddo   
-!       do i = 1, GLB%nbElement
-!       write(911,*) GLB%connect(1,i), GLB%connect(2,i),
-!      &  GLB%connect(3,i), GLB%connect(4,i),GLB%connect(5,i), 
-!      &  GLB%connect(6,i),GLB%connect(7,i), GLB%connect(8,i),
-!      &  GLB%connect(9,i), GLB%connect(10,i), GLB%connect(11,i), 
-!      &  GLB%connect(12,i),GLB%connect(13,i), GLB%connect(14,i),
-!      &  GLB%connect(15,i), GLB%connect(16,i),GLB%connect(17,i), 
-!      &  GLB%connect(18,i), GLB%connect(19,i), GLB%connect(20,i)
-!       enddo 
-
-!       do i = 1, nbGlbNode
-!       write(912,*)  GLB%FT%ElNumP(i,1),GLB%FT%ElNumP(i,2),
-!      &   GLB%FT%ElNumP(i,3), GLB%FT%ElNumP(i,4)
-!       enddo   
-!       do i = 1, nbGlbNode
-!       write(913,*)  GLB%FT%faceNumP(i,1),GLB%FT%faceNumP(i,2),
-!      &   GLB%FT%faceNumP(i,3), GLB%FT%faceNumP(i,4)
-!       enddo 
-
 ! ON PARCOURT LA TABLE ElNumP.
 ! ON VEUT LE NOMBRE DE NOEUDS PAR ELEMENT
       nbNodeEl = nbElVert
@@ -8178,6 +8347,7 @@
 !        GEO, PUIS LES NOEUDS EDGES.
               idum2 = mod(k-1,nbNodeEl)
               idum3 = GLB%connect(idum2+1+offSetDGElNode,idum1)
+
             if(RestSharedNode(idum3)==0)then 
               nbTotGlbDGShareNode = nbTotGlbDGShareNode + 1
 ! ON COMPTE LES DIFFERENTS TYPES DE NOEUDS 
@@ -8540,3 +8710,4 @@
 !                                                                      !
 !======================================================================!
       end module MeshMod
+ 

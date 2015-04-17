@@ -224,6 +224,10 @@
       logical                                      :: EMMixed
       logical                                      :: EMRegul
       double precision                             :: EMeps
+
+      logical                                      :: Darcy 
+      character(len=8)                             :: PMElType 
+      logical                                      :: PMExtForce
       
       logical                                      :: Turbulence
       character(len=16)                            :: TurbViscModel
@@ -262,7 +266,7 @@
       integer                                      :: DGmaxIter
       
       integer                                      :: PrecDeg
-      double precision, dimension(35)              :: Adim
+      double precision, dimension(40)              :: Adim
       logical, dimension(25)                       :: OptVar
       
       integer                                      :: nbElTag
@@ -318,7 +322,8 @@
      &  HTViscDiss, HTJoule, HTExtForce, Transport, TRElType, 
      &  TRExtForce, TRMasse, TRSUPG, TRDG, TRDGSL, TRDGSLType, TReps, 
      &  TRFDIFFTOL, TRrecovery, TRnbFluid, Maxwell, EMElType, EMOhm,  
-     &  EMExtForce, EMMixed, EMRegul, EMeps, Turbulence, TurbViscModel, 
+     &  EMExtForce, EMMixed, EMRegul, EMeps, Darcy, PMElType, 
+     &  PMExtForce, Turbulence, TurbViscModel, 
      &  TurbViscCS, TurbViscDelta, Unsteady, TimeScheme, maxTimeStep, 
      &  order, adapt, dtMax, dtMin, dtRtol, dtAtol, solver, krylov, 
      &  pkrylov, LPrecond, LPType, RPrecond, RPType, reordering, Maxfil, 
@@ -366,7 +371,7 @@
      &  (
      &  NLS%ED, Stokes, FDElType, FDViscoel, FDVEDG, Heat, HTElType, 
      &  Transport, TRDG, TRnbFluid, TRElType, Maxwell, EMElType, 
-     &  EMMixed, err
+     &  EMMixed, Darcy, PMElType, err
      &  )
       if(err /= 0) stop
       
@@ -385,7 +390,9 @@
       endif
 
       NLS%DG = .false.
-      if(TRDG .or. FDVEDG) NLS%DG = .true.
+      if(FDViscoel .or. Transport)then 
+        if(TRDG .or. FDVEDG) NLS%DG = .true.
+      endif 
 
       call meshInitialize(NLS%MD, NLS%ED, NLS%QD, NLS%DG, err)
       if(err /= 0) stop
@@ -500,6 +507,8 @@
      &  
      &  Maxwell, 
      &  EMOhm, EMExtForce, EMMixed, EMRegul, EMeps,
+     &
+     &  Darcy, PMExtForce, 
      &  
      &  Unsteady, Turbulence, TurbViscModel, TurbViscCS, TurbViscDelta, 
      &  Adim, OptVar, PrecDeg, ProjDim, err
@@ -533,7 +542,8 @@
       NLS%DGResTol       = DGResTol 
       NLS%DGMaxIter      = DGMaxIter
       NLS%Galerkin       = .false.
-      if(Stokes .or. Heat .or. TRSUPG) NLS%Galerkin = .true.
+      if(Stokes .or. Heat .or. TRSUPG .or. Darcy .or. Maxwell ) 
+     &                   NLS%Galerkin = .true.
       NLS%nbElement = getMeshNbElement(NLS%MD, err)
       idum = getMeshNbDdlDGShare(NLS%MD, err)
       if(err==0) allocate(NLS%DGElCheck(NLS%nbElement), stat=err)
@@ -589,12 +599,12 @@
      &  HTConvection, HTViscDiss, HTJoule, HTExtForce, Transport, 
      &  TRElType, TRExtForce, TRMasse, TRSUPG, TRDG, TRDGSL, TRDGSLType, 
      &  TReps, TRFDIFFTOL, TRrecovery, TRnbFluid, Maxwell, EMElType, 
-     &  EMOhm, EMExtForce, EMMixed, EMRegul, EMeps, Turbulence,  
-     &  TurbViscModel, Unsteady, TimeScheme, maxTimeStep, order,  
-     &  adapt, dtMax, dtMin, dtRtol, dtAtol, solver, krylov, pkrylov, 
-     &  LPrecond, LPType, RPrecond, RPType, reordering, Maxfil, maxtol, 
-     &  atol, MaxPicard, MaxNewton, SolTol, ResTol, DGSolTol, DGResTol, 
-     &  DGmaxIter, PrecDeg, Adim, OptVar, err
+     &  EMOhm, EMExtForce, EMMixed, EMRegul, EMeps, Darcy, PMElType,
+     &  PMExtForce, Turbulence, TurbViscModel, Unsteady, TimeScheme, 
+     &  maxTimeStep, order, adapt, dtMax, dtMin, dtRtol, dtAtol, solver, 
+     &  krylov, pkrylov, LPrecond, LPType, RPrecond, RPType, reordering, 
+     &  Maxfil, maxtol, atol, MaxPicard, MaxNewton, SolTol, ResTol,
+     &  DGSolTol, DGResTol, DGmaxIter, PrecDeg, Adim, OptVar, err
      &  )
      
          write(IOS_STDOUT,'(a)') 
@@ -1047,7 +1057,7 @@
       character(len=CST_BUFFLEN)                :: from
       character(len=CST_BUFFLEN)                :: message
       integer                                   :: a
-      
+      character(len=CST_BUFFLEN)                :: name 
       double precision, parameter               :: P = 2.0d0
 ! FONCTION(S)
       double precision                          :: DNRM2
@@ -1094,7 +1104,7 @@
      &   (
      &   tdum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
      &   )
-        
+
         call NLSAssembly(NLS, err)
         if(err /= OK())then
           err = FAILURE()
@@ -1110,7 +1120,7 @@
         if(IOS_STATISTICS .and. rank==0) 
      &  call runtime('Assemblage', ti, tf)
       endif
-      
+
 ! COMMUNICATION  
       call MPI_DVECT_SYNCH
      &   (
@@ -1247,7 +1257,7 @@
      &         (
      &         tdum, ti, 1, MPI_DOUBLE, MPI_MIN, 0, MPI_COMM_WORLD, err
      &         )
-               
+
             call MPI_LinSolve
      &         (
      &         NLS%AMat, NLS%dSOL, NLS%RHS, NLS%aTol, NLS%maxTol, 
@@ -1255,7 +1265,7 @@
      &         NLS%Maxfil, NLS%solver, NLS%WEIGHT, NLS%SHARE_PART, 
      &         NLS%NB_SHARE, NLS%EXPAND, NLS%RESTRICT, err
      &         )
-      
+
             if(err /= OK())then
               err = FAILURE()
               call WriteErrMessage(err, from, 'linsolve')
@@ -1527,15 +1537,18 @@
           dSNRMP  = (NLS%DGdSNRMP**P+dSNRMP**P)**(1.0D0/P)
                    
           if(dSNRMINF<NLS%DGdSNRMINF) dSNRMINF = NLS%DGdSNRMINF
-          NLS%DGResNRMP   = 0.0d0
-          NLS%DGdSNRMP    = 0.0d0
-          NLS%DGdSNRMINF  = 0.0d0
 
           SOC = StatusOfConvergence
      &         (
      &         NLS, 0.0d0, 0.0d0, NLS%DGdSNRMINF, NLS%DGResNRMP, 0.0d0, 
      &         iterNb, NLS%maxPicard
-     &         )   
+     &         )  
+
+          NLS%DGResNRMP   = 0.0d0
+          NLS%DGdSNRMP    = 0.0d0
+          NLS%DGdSNRMINF  = 0.0d0
+
+           
         endif
 ! ICI SOC1
 ! CALCUL DES ERREURS ABSOLUES ET RELATIVE
@@ -2120,7 +2133,7 @@
      &               NLS%DGElCheck, NLS%DGElRenum, err
      &            )
             e = NLS%DGElRenum(k)
-     
+
 ! ASSEMBLAGE ET RESOLUTION DES SYSTEMES ELEMENTAIRES 
             call DGElSolveur
      &           (

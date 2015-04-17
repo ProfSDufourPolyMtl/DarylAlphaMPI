@@ -68,12 +68,14 @@ def DarylTestMain():
 	NSProblem     = ['poisplan', 'poisplan_debit', 'stokesXMini', 'stokesXP2PP1', 'stokesYP1PP0', 'stokesZP2P1']#'poisplan_heat']
 	NSEquation    = ['problem' , 'problem'       , 'problem'    , 'problem'     , 'problem'     , 'problem'    ]
 	
-	HTProblem     = []#['heat'   , 'heatUnstdDiff', 'heatConvect']#, 'boussNatConv']
-	HTEquation    = []#['problem', 'problem'      , 'problem'    ]#, 'problem'     ]
+	HTProblem     = #['heat'   , 'heatUnstdDiff', 'heatConvect']#, 'boussNatConv']
+	HTEquation    = #['problem', 'problem'      , 'problem'    ]#, 'problem'     ]
 
 	TRProblem     = ['hyperConvect', 'hyperMass', 'hyperUnstd', 'hyperConvectDG', 'hyperMassDG', 'hyperUnstdDG']
-	TREquation    = ['problem'    , 'problem'  , 'problem'    ,'problem'        , 'problem'    , 'problem']
+	TREquation    = ['problem'     , 'problem'  , 'problem'    ,'problem'        , 'problem'    , 'problem']
 
+	PMProblem     = ['darcy'    , 'darcyTransport']
+	PMEquation    = ['problem'  , 'problem'       ]
 	
 	MXProblem     = []#['ampere' , 'ampere_current']
 	MXEquation    = []#['problem', 'problem'   ]
@@ -92,6 +94,9 @@ def DarylTestMain():
 
 	problem  = problem  + TRProblem
 	equation = equation + TREquation
+
+	problem  = problem  + PMProblem
+	equation = equation + PMEquation
 	
 	problem  = problem  + MXProblem
 	equation = equation + MXEquation

@@ -925,7 +925,7 @@
 !======================================================================!
 !                                                                      !
 !======================================================================!
-      subroutine FDMassU
+      subroutine FDTimeMassU
      &  (
      &  RW, ED, dUdt, PhiU, nbPhiU, Cj, FDrhok, A, nbQuad, weight, jac, 
      &  buildMat, diff, elMat, elRHS, err
@@ -993,7 +993,7 @@
 
       err = OK()
       return
-      end subroutine FDMassU
+      end subroutine FDTimeMassU
 !======================================================================!
 !                                                                      !
 !======================================================================!

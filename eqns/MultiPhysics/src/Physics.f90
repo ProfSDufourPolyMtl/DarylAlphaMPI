@@ -62,6 +62,11 @@
       type(PhysicalQuantity), dimension(:,:), pointer :: EM_MU => NULL()
       type(PhysicalQuantity), dimension(:,:), pointer :: EM_RHO=> NULL()
       
+! MILIEUX POREUX
+! Coefficient de diffusion
+      type(PhysicalQuantity), dimension(:,:), pointer :: PM_A  => NULL()
+      type(PhysicalQuantity), dimension(:,:), pointer :: PM_C  => NULL()
+      
 
 
 ! GESTION D'INITIALISATION 
@@ -123,6 +128,9 @@
       if(err==0) allocate(PD%EM_MU(nbFluid,nbDomain), stat=err)
       if(err==0) allocate(PD%EM_RHO(nbFluid,nbDomain), stat=err)
       
+      if(err==0) allocate(PD%PM_A(nbFluid,nbDomain), stat=err)
+      if(err==0) allocate(PD%PM_C(nbFluid,nbDomain), stat=err)
+      
       if(err /=0)then 
          err = MEMORY_ERR()
          call WriteErrMessage(err, 'PhysicsInitialize')
@@ -172,6 +180,13 @@
             
             PD%EM_RHO(Fluid,Domain)%PQType                  = 'CONSTANT'
             PD%EM_RHO(Fluid,Domain)%PQParam(1:MAXPARAM)     = 1.0d0
+            
+            
+            PD%PM_A(Fluid,Domain)%PQType                    = 'CONSTANT'
+            PD%PM_A(Fluid,Domain)%PQParam(1:MAXPARAM)       = 1.0d0
+            
+            PD%PM_C(Fluid,Domain)%PQType                    = 'CONSTANT'
+            PD%PM_C(Fluid,Domain)%PQParam(1:MAXPARAM)       = 1.0d0
          enddo
       enddo 
       PD%INITIALIZED = .true.
@@ -285,6 +300,17 @@
       case('EM_RHO')
          PD%EM_RHO(Fluid,Domain)%PQType      = trim(PQType)
          PD%EM_RHO(Fluid,Domain)%PQParam     = PQParam(1:MAXPARAM)
+   
+! LE COEFFICIENT DE DIFFUSION
+      case('PM_A')
+         PD%PM_A(Fluid,Domain)%PQType      = trim(PQType)
+         PD%PM_A(Fluid,Domain)%PQParam     = PQParam(1:MAXPARAM)
+   
+! LE COEFFICIENT DE REACTION
+      case('PM_C')
+         PD%PM_C(Fluid,Domain)%PQType      = trim(PQType)
+         PD%PM_C(Fluid,Domain)%PQParam     = PQParam(1:MAXPARAM)
+
          
       case default
          err = INVALID_ARG_ERR()
@@ -327,6 +353,8 @@
       deallocate(PD%HT_CK)
       deallocate(PD%EM_MU)
       deallocate(PD%EM_RHO)
+      deallocate(PD%PM_A)
+      deallocate(PD%PM_C)
       
       nullify(PD%FD_MU)
       nullify(PD%FD_RHO) 
@@ -340,6 +368,8 @@
       nullify(PD%HT_CK)
       nullify(PD%EM_MU)
       nullify(PD%EM_RHO)
+      nullify(PD%PM_A)
+      nullify(PD%PM_C)
       
       PD%nbDomain = 0
       PD%nbFluid  = 0
@@ -1649,6 +1679,136 @@
       err = OK()
       return 
       end subroutine GiesekusCoefficient
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine DiffusionCoefficient
+     &           (
+     &            PD, n, Fluid, Domain, diffCoeffk, err
+     &           )
+      implicit none
+! ARGUMENTS
+      type(PhysicsData), intent(inout)                :: PD
+      integer, intent(in)                             :: n
+      integer, intent(in)                             :: Fluid
+      integer, intent(in)                             :: Domain
+      double precision, dimension(:), intent(out)     :: diffCoeffk
+      integer, intent(out)                            :: err 
+
+! VARIABLE(S)
+      integer                                   :: k
+      character(len=CST_BUFFLEN)                :: from
+      
+! INITIALISATION
+      from  = 'Diffusion coefficient'
+
+! VERIFICATION
+      if(.not. PD%INITIALIZED)then
+         err = FAILURE()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+      if(Domain <= 0 .or. Fluid <= 0)then 
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+
+      if(Domain > PD%nbDomain .or. Fluid > PD%nbFluid)then 
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+      if(Fluid <= 0 .and. PD%nbFluid > 0)then
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+! EVALUATION DE LA DENSITE AU POINT DE GAUSS DESIRE
+      select case(trim(PD%PM_A(Fluid,Domain)%PQType))
+      case('CONSTANT')
+         do k = 1, n
+            diffCoeffk(k) = PD%PM_A(Fluid,Domain)%PQParam(1)
+         enddo 
+         err = OK()
+
+      case default 
+         err  = INVALID_ARG_ERR()
+         call WriteErrMessage(err, from)
+         return
+      end select
+
+      err = OK()
+      return 
+      end subroutine DiffusionCoefficient
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine ReactionCoefficient
+     &           (
+     &            PD, n, Fluid, Domain, reactCoeffk, err
+     &           )
+      implicit none
+! ARGUMENTS
+      type(PhysicsData), intent(inout)                :: PD
+      integer, intent(in)                             :: n
+      integer, intent(in)                             :: Fluid
+      integer, intent(in)                             :: Domain
+      double precision, dimension(:), intent(out)     :: reactCoeffk
+      integer, intent(out)                            :: err 
+
+! VARIABLE(S)
+      integer                                   :: k
+      character(len=CST_BUFFLEN)                :: from
+      
+! INITIALISATION
+      from  = 'Reaction coefficient'
+
+! VERIFICATION
+      if(.not. PD%INITIALIZED)then
+         err = FAILURE()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+      if(Domain <= 0 .or. Fluid <= 0)then 
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+
+      if(Domain > PD%nbDomain .or. Fluid > PD%nbFluid)then 
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+      if(Fluid <= 0 .and. PD%nbFluid > 0)then
+         err = DOMAIN_ERR()
+         call WriteErrMessage(err, from)
+         return
+      endif
+      
+! EVALUATION DE LA DENSITE AU POINT DE GAUSS DESIRE
+      select case(trim(PD%PM_C(Fluid,Domain)%PQType))
+      case('CONSTANT')
+         do k = 1, n
+            reactCoeffk(k) = PD%PM_C(Fluid,Domain)%PQParam(1)
+         enddo 
+         err = OK()
+
+      case default 
+         err  = INVALID_ARG_ERR()
+         call WriteErrMessage(err, from)
+         return
+      end select
+
+      err = OK()
+      return 
+      end subroutine ReactionCoefficient
 !======================================================================!
 !                                                                      !
 !======================================================================!

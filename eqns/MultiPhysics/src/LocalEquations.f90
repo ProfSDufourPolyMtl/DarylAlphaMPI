@@ -8,6 +8,7 @@
       use VectorialInterpolationMod
       use ElementMod
       use UserDefineMod
+      use PorousMediaResiduMod
       
       implicit none
       contains
@@ -105,7 +106,7 @@
 ! CONSTRUCTION DE LA MATRICE ELEMENTAIRE DU PROBLEME DE NAVIER-Stokes
 ! LE TERME TRANSITOIRE
       if(unsteady) then
-         call FDMassU
+         call FDTimeMassU
      &   (
      &   RW, ED, dUdt, PhiU, nbPhiU, Cj, FDrhok, Adim(1), nbQuad, 
      &   Weight, jac, buildmat, diff, elMat, elRHS, err
@@ -819,6 +820,239 @@
       err = OK()
       return
       end subroutine EddyCurrent
+!======================================================================!
+! EQUATION DE DARCY                                            !
+!======================================================================!  
+      subroutine PorousMedia
+     &  (
+     &   RW, ED, U, PsiU, nbPsiU, Uk, BkGradPsiU, P, PhiP, nbPhiP, 
+     &   ExtForce, Forcek, DForcek, PMDiffCoeffk, PMReactCoeffk, Adim,
+     &   nbQuad, Weight, jac, buildmat, diff, elMat, elRHS, err
+     &  )
+      implicit none
+! ARGUMENTS
+      type(PMResiduWorkspace), intent(inout)         :: RW
+      type(ElementData), intent(in)                  :: ED
+      double precision, dimension(:), intent(in)     :: U
+      double precision, dimension(:,:,:),intent(in)  :: PsiU
+      integer, intent(in)                            :: nbPsiU
+      double precision, dimension(:,:), intent(in)   :: Uk
+      double precision,dimension(:,:,:,:),intent(in) :: BkGradPsiU
+      double precision, dimension(:), intent(in)     :: P
+      double precision, dimension(:,:), intent(in)   :: PhiP
+      integer, intent(in)                            :: nbPhiP
+      logical, intent(in)                            :: ExtForce
+      double precision, dimension(:), intent(in)     :: Forcek
+      double precision, dimension(:,:),intent(in)    :: DForcek
+!       logical, intent(in)                          :: gravity 
+!       double precision, dimension(:,:), intent(in) :: Gravityk
+!       double precision, dimension(:), intent(in)   :: FDrhok
+      double precision, dimension(:), intent(in)     :: PMDiffCoeffk
+      double precision, dimension(:), intent(in)     :: PMReactCoeffk
+      double precision, dimension(:), intent(in)     :: Adim
+      integer, intent(in)                            :: nbQuad
+      double precision, dimension(:), intent(in)     :: weight
+      double precision, intent(in)                   :: jac
+      logical, intent(in)                            :: buildMat
+      logical, intent(in)                            :: diff
+      double precision,dimension(:,:),intent(inout)  :: elMat
+      double precision, dimension(:), intent(inout)  :: elRHS
+      integer, intent(out)                           :: err 
+      
+! VARIABLES
+      double precision, dimension(3)            :: Omega    
+      integer                                   :: i, j 
+
+! CONSTRUCTION DE LA MATRICE ELEMENTAIRE DU PROBLEME DE DARCY
+! LE TERME DE MASSE DU CHAMP DE VITESSE 
+      call PMMassU
+     &  (
+     &  RW, ED, U, PsiU, nbPsiU, PMDiffCoeffk, Adim(36), nbQuad, weight,
+     &  jac, buildMat, diff, elMat, elRHS, err
+     &  )
+
+! LE TERME DE MASSE DE LA PRESSION
+      call PMMassP
+     &  (
+     &  RW, ED, P, PhiP, nbPhiP, PMReactCoeffk, Adim(39), nbQuad, 
+     &  weight, jac, buildMat, diff, elMat, elRHS, err
+     &  )
+
+! LE TERME DE PRESSION ET DE CONTINUITE
+      call PMPressCont
+     &  (
+     &  RW, ED, U, PsiU, BkGradPsiU, nbPsiU, P, PhiP, nbPhiP, Adim(37), 
+     &  Adim(38), nbQuad, Weight, jac, buildmat, diff, elMat, elRHS, err
+     &  )
+
+! LE TERME DE FORCE
+! FORCE GRAVITATIONNELLE
+!       if(gravity)then
+!          call PMGravity
+!      &   (
+!      &   RW, ED, PhiU, nbPhiU, Gravityk, FDrhok, Adim(6), nbQuad, 
+!      &   Weight, jac, buildmat, diff, elMat, elRHS, err
+!      &   ) 
+!       endif
+
+! EVALUATION DES POINTS DE GAUSS SUR L'ELEMENT 
+      if(ExtForce)then
+         call PMForce
+     &   (
+     &   RW, ED, PhiP, nbPhiP, Forcek, DForcek, Adim(40), nbQuad, 
+     &   Weight, jac, buildmat, diff, elMat, elRHS, err
+     &   )
+      endif
+      
+      err = OK()
+      return
+      end subroutine PorousMedia
+!======================================================================!
+! EQUATION DE TRANSPORT                                                !
+!======================================================================!      
+      subroutine PMTransport
+     &   (
+     &   RW, ED, F, dFdt, FaceDDL, PhiF, PhiF2D, inflowFace, BkGradPhiF, 
+     &   nbPhiF, Fk, dFkdt, GradFk, FID, PsiU, BkGradPsiU, nbPsiU,  Uk,
+     &   FaceUk, UVI, unsteady, Cj, time, ExtForce, Forcek, DForcek, 
+     &   Masse, SUPG, DG, Adim, nbQuad, Weight, jac, elDim, elNbFace, 
+     &   FaceNormal, nbQuad2D, Weight2D, FaceJac2D, buildmat, diff,  
+     &   elMat, elRHS, err
+     &   )
+      implicit none
+! ARGUMENTS
+      type(TRResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: F
+      double precision, dimension(:), intent(in)      :: dFdt
+      double precision, dimension(:,:), intent(in)    :: FaceDDL
+      double precision, dimension(:,:), intent(in)    :: PhiF
+      double precision, dimension(:,:,:), intent(in)  :: PhiF2D
+      logical, dimension(:), intent(in)               :: inflowFace
+      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiF
+      integer, intent(in)                             :: nbPhiF
+      double precision, dimension(:), intent(in)      :: Fk 
+      double precision, dimension(:), intent(in)      :: dFkdt
+      double precision, dimension(:,:), intent(in)    :: GradFk
+      integer, intent(in)                             :: FID
+      double precision, dimension(:,:,:), intent(in)  :: PsiU
+      double precision, dimension(:,:,:,:), intent(in):: BkGradPsiU
+      double precision, dimension(:,:), intent(in)    :: Uk
+      double precision, dimension(:,:,:), intent(in)  :: FaceUk
+      integer, intent(in)                             :: nbPsiU
+      type(VectInterp), intent(in)                    :: UVI
+      logical, intent(in)                             :: unsteady
+      double precision, intent(in)                    :: Cj
+      double precision, intent(in)                    :: time
+      logical, intent(in)                             :: ExtForce
+      double precision, dimension(:), intent(in)      :: Forcek
+      double precision, dimension(:,:), intent(in)    :: DForcek
+      logical, intent(in)                             :: Masse 
+      logical, intent(in)                             :: SUPG
+      logical, intent(in)                             :: DG 
+      double precision, dimension(:), intent(in)      :: Adim
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      double precision, dimension(:), intent(in)      :: elDim
+      integer, intent(in)                             :: elNbFace
+      double precision, dimension(:,:), intent(in)    :: FaceNormal
+      integer, intent(in)                             :: nbQuad2D
+      double precision, dimension(:), intent(in)      :: Weight2D
+      double precision, dimension(:), intent(in)      :: FaceJac2D
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err   
+
+      integer   :: j, n
+      
+! CONSTRUCTION DU SYSTEME ELEMENTAIRE ELEMENTAIRE 
+! LE TERME TRANSITOIRE
+      if(unsteady)then 
+         call TRTimeMassF
+     &   (
+     &   RW, ED, dFdt, PhiF, nbPhiF, FID, Cj, Adim(20), nbQuad, weight, 
+     &   jac, buildMat, diff, elMat, elRHS, DG, err
+     &   )
+         
+         if(SUPG)then
+            call PMTRSUPGTimeMassF
+     &      (
+     &      RW, ED, PsiU, nbPsiU, dFdt, PhiF, BKGradPhiF, nbPhiF, Uk, 
+     &      dFkdt, FID, Cj, Adim(20), nbQuad, weight, jac, elDim, 
+     &      buildMat, diff, elMat, elRHS, DG, err
+     &      )
+         endif         
+      endif
+      
+! LE TERME DE TRANSPORT 
+      call PMTRTransportF
+     &  (
+     &  RW, ED, PsiU, nbPsiU, Uk, F, PhiF, BKGradPhiF, nbPhiF, GradFk, 
+     &  FID, Adim(21), nbQuad, weight, jac, buildMat, diff, elMat, 
+     &  elRHS, DG, err
+     &  )
+     
+      if(SUPG)then
+         call PMTRSUPGTransportF
+     &   (
+     &   RW, ED, PsiU, nbPsiU, UVI, F, BKGradPhiF, nbPhiF, FID, Uk, 
+     &   GradFk, Adim(21), nbQuad, weight, jac, elDim, buildMat, diff,  
+     &   elMat, elRHS, DG, err
+     &   )
+      endif
+
+! LE FLUX NUMERIQUE
+      if(DG)then
+        call TRNumFluxF
+     &  (
+     &  RW, ED, F, FaceDDL, PhiF2D, nbPhiF, FaceUk, inflowFace, 
+     &  Adim(21), elNbFace, FaceNormal, nbQuad2D, weight2D, FaceJac2D,  
+     &  elMat, elRHS, err
+     &  ) 
+      endif
+
+! LE TERME SOURCE OU DE FORCE EXTERNE
+      if(ExtForce)then 
+         call TRForce
+     &   (
+     &   RW, ED, PhiF, nbPhiF, FID, Forcek, DForcek, Adim(22), nbQuad, 
+     &   weight, jac, buildMat, diff, elMat, elRHS, DG, err
+     &   )
+     
+         if(SUPG)then 
+            call PMTRSUPGForce
+     &      (
+     &      RW, ED, PhiF, BkGradPhiF, nbPhiF, FID, PsiU, nbPsiU, Uk, 
+     &      Forcek, DForcek, Adim(22), nbQuad, weight, jac, elDim, 
+     &      buildMat, diff, elMat, elRHS, DG, err
+     &      )
+         endif 
+      endif 
+
+! LE TERME DE MASSE
+      if(Masse)then 
+         call TRMassF
+     &   (
+     &   RW, ED, F, PhiF, nbPhiF, FID, Adim(28), nbQuad, weight, 
+     &   jac, buildMat, diff, elMat, elRHS, DG, err
+     &   )
+         
+         if(SUPG)then
+            call PMTRSUPGMassF
+     &      (
+     &      RW, ED, PsiU, nbPsiU, F, PhiF, BKGradPhiF, nbPhiF, Uk, 
+     &      Fk, FID, Adim(28), nbQuad, weight, jac, elDim, 
+     &      buildMat, diff, elMat, elRHS, DG, err
+     &      )
+         endif         
+      endif
+      
+      err = OK()
+      return 
+      end subroutine PMTransport 
 !======================================================================!
 !                                                                      !
 !======================================================================!            

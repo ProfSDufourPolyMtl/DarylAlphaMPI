@@ -209,6 +209,14 @@ class DarylDisplay:
 		self.VE_alpha           = dataFile.readline().replace ( "\n", "" )
 		self.OptVar24           = dataFile.readline().replace ( "\n", "" )
 		self.OptVar25           = dataFile.readline().replace ( "\n", "" )
+		self.PM_Darcy           = dataFile.readline().replace ( "\n", "" )
+		self.PM_External        = dataFile.readline().replace ( "\n", "" )
+		self.PM_Element         = dataFile.readline().replace ( "\n", "" )
+		self.A36                = dataFile.readline().replace ( "\n", "" )
+		self.A37                = dataFile.readline().replace ( "\n", "" )
+		self.A38                = dataFile.readline().replace ( "\n", "" )
+		self.A39                = dataFile.readline().replace ( "\n", "" )
+		self.A40                = dataFile.readline().replace ( "\n", "" )
 
 # IMPRESSION DU FICHIER DATA
 	def printDataFile(self):
@@ -362,6 +370,14 @@ class DarylDisplay:
 		dataFile.write(self.VE_alpha.strip().upper()+'\n')
 		dataFile.write(self.OptVar24.strip().upper()+'\n')
 		dataFile.write(self.OptVar25.strip().upper()+'\n')
+		dataFile.write(self.PM_Darcy.strip().upper()+'\n')
+		dataFile.write(self.PM_External.strip().upper()+'\n')
+		dataFile.write(self.PM_Element.strip().upper()+'\n')
+		dataFile.write(self.A36.strip().upper()+'\n')
+		dataFile.write(self.A37.strip().upper()+'\n')
+		dataFile.write(self.A38.strip().upper()+'\n')
+		dataFile.write(self.A39.strip().upper()+'\n')
+		dataFile.write(self.A40.strip().upper()+'\n')
 
 		dataFile.close()
 			
@@ -478,8 +494,20 @@ class DarylDisplay:
 		self.EM_Ohm_CheckBox, 
 		self.EM_External_CheckBox,],
 		focus_item=0)
+
+# EQUATION DES MILIEUX POREUX
+		self.PM_Darcy_CheckBox=urwid.CheckBox("Darcy", self.PM_Darcy.upper()=='.TRUE.', False, on_state_change=self.set_PM_Darcy_event)
+		self.PM_Darcy_CheckBox=urwid.AttrWrap(self.PM_Darcy_CheckBox, 'checkbox', 'checkbox')
 		
-		output = urwid.Columns([pile1, pile2, pile3, pile4], 0, focus_column=0)
+		self.PM_External_CheckBox=urwid.CheckBox("   Force externe", self.PM_External.upper()=='.TRUE.', False, on_state_change=self.set_PM_External_event)
+		self.PM_External_CheckBox=urwid.AttrWrap(self.PM_External_CheckBox, 'checkbox', 'checkbox')
+		
+		pile5 = urwid.Pile([
+		self.PM_Darcy_CheckBox,
+		self.PM_External_CheckBox,],
+		focus_item=0)
+		
+		output = urwid.Columns([pile1, pile2, pile3, pile4, pile5], 0, focus_column=0)
 		return output
 		
 		
@@ -621,6 +649,18 @@ class DarylDisplay:
 			self.EM_External = '.TRUE.'
 		else:
 			self.EM_External = '.FALSE.'
+
+	def set_PM_Darcy_event(self, rb, state):
+		if state:
+			self.PM_Darcy = '.TRUE.'
+		else:
+			self.PM_Darcy = '.FALSE.'
+			
+	def set_PM_External_event(self, rb, state):
+		if state:
+			self.PM_External = '.TRUE.'
+		else:
+			self.PM_External = '.FALSE.'
 			
 #======================================================================#
 	def Elements_Settings(self):
@@ -629,6 +669,8 @@ class DarylDisplay:
 		HTEL=[];
 		TREL=[];
 		EMEL=[];
+		PMEL=[];
+		
 # EQUATIONS DE NAVIER-STOKES
 		elementTitle=urwid.Text( [('title',"ELEMENTS")])
 		StokesElementTitle=urwid.Text( [('warning',"   U-P")])
@@ -689,8 +731,17 @@ class DarylDisplay:
 		EM_Element_Warning,
 		self.EM_Element1],
 		focus_item=1)
+
+# EQUATION DES MILIEUX POREUX 
+		DarcyElementTitle=urwid.Text( [('warning',"   U-P")])
+		self.PM_Element1 = self.create_radio_button(PMEL, 'RT1P0', self.PM_Element=='RT1P0', self.PM_element_event)
 		
-		output = urwid.Columns([output1, pile2, pile3, pile4], 0, focus_column=0)
+		pile5 = urwid.Pile([
+		DarcyElementTitle,
+		self.PM_Element1],
+		focus_item=1)
+		
+		output = urwid.Columns([output1, pile2, pile3, pile4, pile5], 0, focus_column=0)
 		return output
 		
 
@@ -714,6 +765,10 @@ class DarylDisplay:
 	def EM_element_event(self, rb, state):
 		if state:
 			self.EM_Element   = rb.get_label()
+
+	def PM_element_event(self, rb, state):
+		if state:
+			self.PM_Element = rb.get_label()
 			
 #======================================================================#
 # OPTIONS DES EQUATIONS
@@ -771,7 +826,8 @@ class DarylDisplay:
 		pile3 = urwid.Pile([StabTitle, self.TR_SUPG_CheckBox, BlankTitle, DGTitle, self.TR_DG_CheckBox, BlankTitle, self.TR_DG_SL_CheckBox, self.TR_DG_SL_Type1, BlankTitle, ParamTitle, TR_eps, TR_DIFFTOL, TR_NbFluid, BlankTitle, TR_Recovery, SLF, DLF, QF, MR, DL2P], focus_item=4)
 		pile4 = urwid.Pile([self.EM_Mixte_CheckBox, BlankTitle, self.EM_Regularisee_CheckBox, EM_eps], focus_item=0)
 		
-		output = urwid.Columns([pile1, Blank, pile3, pile4], 0, focus_column=0)
+# EQUATION DES MILIEUX POREUX 
+		output = urwid.Columns([pile1, Blank, pile3, pile4, Blank], 0, focus_column=0)
 		return output
 		
 # GESTION DES EVENEMENTS
@@ -941,8 +997,23 @@ class DarylDisplay:
 		A26, 
 		A27],
 		focus_item=0)
+
+# EQUATION DES MILIEUX POREUX
+		A36 = self.create_edit("a^-1 U                : ", self.A36, self.edit_A36_event)
+		A37 = self.create_edit("grad(P)               : ", self.A37, self.edit_A37_event)
+		A38 = self.create_edit("div(U)                : ", self.A38, self.edit_A38_event)
+		A39 = self.create_edit("c P                   : ", self.A39, self.edit_A39_event)
+		A40 = self.create_edit("force externe         : ", self.A40, self.edit_A40_event)
 		
-		output = urwid.Columns([pile1, pile2, pile3, pile4], 0, focus_column=0)
+		pile5 = urwid.Pile([
+		A36, 
+		A37, 
+		A38,
+		A39, 
+		A40],
+		focus_item=0)
+		
+		output = urwid.Columns([pile1, pile2, pile3, pile4, pile5], 0, focus_column=0)
 		return output
 		
 		
@@ -1051,6 +1122,21 @@ class DarylDisplay:
 
 	def edit_A35_event(self, w, text):
                 self.A35 = text
+
+	def edit_A36_event(self, w, text):
+                self.A36 = text 
+
+	def edit_A37_event(self, w, text):
+                self.A37 = text 
+
+	def edit_A38_event(self, w, text):
+                self.A38 = text 
+
+	def edit_A39_event(self, w, text):
+                self.A39 = text 
+
+	def edit_A40_event(self, w, text):
+                self.A40 = text 
                 
 #======================================================================# 
 	def Print_Option_Settings(self):
@@ -1838,6 +1924,15 @@ class DarylDisplay:
 		self.VE_alpha           = '1.0d0'
 		self.OptVar24           = '.FALSE.'
 		self.OptVar25           = '.FALSE.'		
+
+		self.PM_Darcy           = '.FALSE.'
+		self.PM_External        = '.FALSE.'
+		self.PM_Element         = 'RT1P0'
+		self.A36                = '1.0d0'
+		self.A37                = '1.0d0'
+		self.A38                = '1.0d0'
+		self.A39                = '1.0d0'
+		self.A40                = '1.0d0'
 		
 		
 #======================================================================#

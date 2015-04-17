@@ -9,7 +9,11 @@
 !======================================================================!
       interface EdgeVectSign
          module procedure EdgeVectSign1, EdgeVectSign2, EdgeVectSign3
-      end interface EdgeVectSign             
+      end interface EdgeVectSign        
+
+      interface FaceVectSign
+         module procedure FaceVectSign1, FaceVectSign2
+      end interface FaceVectSign       
       
 !----------------------------------------------------------------------!
 !                 VARIABLES, CONSTANTES ET STRUCTURES                  !
@@ -17,7 +21,7 @@
 ! CONSTANTE CONTENANT LE NOMBRE MAXIMAL DE DEGRE DE LIBERTE LOCAL.
       integer, parameter                        :: MAXNBELDOF     = 128
       integer, parameter                        :: MAXVARDOF      = 45
-      integer, parameter                        :: MAXELVAR       = 16
+      integer, parameter                        :: MAXELVAR       = 32
 
 !======================================================================!
 ! STRUCTURES DE DONNEES                                                !
@@ -46,6 +50,8 @@
       logical                                   :: discPress   = .false.
       logical                                   :: vect        = .false.
       logical                                   :: disc        = .false.
+      logical                                   :: EdgeVect    = .false.
+      logical                                   :: FaceVect    = .false. 
       end type ElVar           
 !======================================================================!
 !                                                                      !
@@ -182,7 +188,10 @@
          getVarID = 15
 
       case('T33')
-         getVarID = 16      
+         getVarID = 16       
+
+      case('U')
+         getVarID = 17     
          
       case default
          getVarID = -1
@@ -238,6 +247,8 @@
          ED%Var(i)%discPress   = .false.
          ED%Var(i)%vect        = .false.
          ED%Var(i)%disc        = .false.
+         ED%Var(i)%EdgeVect    = .false. 
+         ED%Var(i)%FaceVect    = .false.
 
          nullify(ED%Var(i)%ELDOFIND)
       enddo 
@@ -317,8 +328,11 @@
       ED%Var(i)%discPress  = trim(InterpType) == 'P0DISC'
      &                  .or. trim(InterpType) == 'P1DISC'
       ED%Var(i)%vect       = trim(InterpType) == 'NEDELECI0'
+     &                  .or. trim(InterpType) == 'RAVTHOM1'
       ED%Var(i)%disc       = trim(InterpType) == 'P1LAGRDG'
      &                  .or. trim(InterpType) == 'P2LAGRDG'
+      ED%Var(i)%EdgeVect   = trim(InterpType) == 'NEDELECI0'
+      ED%Var(i)%FaceVect   = trim(InterpType) == 'RAVTHOM1'
      
       err = OK()
       return
@@ -363,6 +377,8 @@
          ED%Var(i)%discPress  = .false.
          ED%Var(i)%vect       = .false.
          ED%Var(i)%disc       = .false.
+         ED%Var(i)%EdgeVect   = .false. 
+         ED%Var(i)%FaceVect   = .false. 
       enddo 
       
 ! DESALLOCATION
@@ -412,7 +428,8 @@
       subroutine ElementInitialize
      &  (
      &  ED, Stokes, UPElType, viscoelastic, VEDG, Heat, TElType, 
-     &  Transport, TRDG, nbFluid, FElType, Maxwell, HElType, Mixed, err
+     &  Transport, TRDG, nbFluid, FElType, Maxwell, HElType, Mixed,
+     &  Darcy, PMElType, err
      &  )
       implicit none 
 ! ARGUMENT(S)
@@ -430,6 +447,8 @@
       logical, intent(in)                       :: Maxwell
       character(len=*), intent(in)              :: HElType
       logical, intent(in)                       :: Mixed
+      logical, intent(in)                       :: Darcy 
+      character(len=*), intent(in)              :: PMElType
       integer, intent(out)                      :: err 
       
 ! VARIABLES
@@ -506,6 +525,9 @@
         
       elseif(Heat)then
          call HeatLagrange(ED, TElType, err)
+
+      elseif(Darcy)then 
+         call RaviartThomas(ED, Transport, TRDG, nbFluid, Heat, err)
          
       elseif(Transport)then
          call TransportLagrange(ED, TRDG, nbFluid, FElType, err)
@@ -981,7 +1003,7 @@
 ! COORDONNEES DES NOEUDS DISCONTINUES
       if(TRDG .or. VEDG)then
          ELDOFIND(1:10) = (/1,2,3,4,5,6,7,8,9,10/)
-         ELDOFIND(1:10) = ELDOFIND(1:10) + ED%ElNbNode + ED%ElNbVect
+         ELDOFIND(1:10) = ELDOFIND(1:10) + ED%ElNbNode
          
          ED%elCoord(1:3,ELDOFIND(1:ED%ElNbDNode)) =
      &   ED%elCoord(1:3,1:ED%ElNbDNode)
@@ -1313,7 +1335,7 @@
 ! COORDONNEES DES NOEUDS DISCONTINUES
       if(TRDG .or. VEDG)then
          ELDOFIND(1:10) = (/1,2,3,4,5,6,7,8,9,10/)
-         ELDOFIND(1:10) = ELDOFIND(1:10) + ED%ElNbNode + ED%ElNbVect
+         ELDOFIND(1:10) = ELDOFIND(1:10) + ED%ElNbNode 
          
          ED%elCoord(1:3,ELDOFIND(1:ED%ElNbDNode)) =
      &   ED%elCoord(1:3,1:ED%ElNbDNode)
@@ -1492,7 +1514,7 @@
 ! COORDONNEES DES NOEUDS DISCONTINUES
       if(DG)then
          ELDOFIND(1:4) = (/1,2,3,4/)
-         ELDOFIND(1:4) = ELDOFIND(1:4) + ED%ElNbNode + ED%ElNbVect
+         ELDOFIND(1:4) = ELDOFIND(1:4) + ED%ElNbNode 
          
          ED%elCoord(1:3,ELDOFIND(1:ED%ElNbDNode)) =
      &   ED%elCoord(1:3,1:ED%ElNbDNode)
@@ -1661,7 +1683,7 @@
 ! COORDONNEES DES NOEUDS DISCONTINUES
       if(DG)then
          ELDOFIND(1:4) = (/1,2,3,4/)
-         ELDOFIND(1:4) = ELDOFIND(1:4) + ED%ElNbNode + ED%ElNbVect
+         ELDOFIND(1:4) = ELDOFIND(1:4) + ED%ElNbNode 
          
          ED%elCoord(1:3,ELDOFIND(1:ED%ElNbDNode)) =
      &   ED%elCoord(1:3,1:ED%ElNbDNode)
@@ -1750,6 +1772,143 @@
       err = OK()
       return 
       end subroutine Nedelec       
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine RaviartThomas(ED, Transport, DG, nbFluid, Heat, err)
+      implicit none 
+! ARGUMENT(S)
+      type(ElementData), intent(inout)          :: ED
+      logical, intent(in)                       :: Transport
+      logical, intent(in)                       :: DG 
+      integer, intent(in)                       :: nbFluid
+      logical, intent(in)                       :: Heat
+      integer, intent(out)                      :: err 
+      
+! VARIABLES
+      integer                                   :: i
+      integer, dimension(4)                     :: ELDOFIND
+      
+! CONSTRUCTION DU GRAPHE ELEMENTAIRE
+      call TETRAGraph(ED, err)
+      if(err /= OK()) return 
+      
+! INITIALISATION      
+      ED%ElNbNode   = 5
+      ED%nbVertNode = 1
+      ED%nbEdgeNode = 0
+      ED%nbFaceNode = 0
+      ED%nbIntNode  = 1
+            
+     
+! EQUATION DE DARCY
+      ED%ElNbVect   = 4
+      ED%nbVertVect = 0
+      ED%nbEdgeVect = 0
+      ED%nbFaceVect = 1
+      ED%nbIntVect  = 0
+         
+      call SetVar
+     &   (
+     &   ED, 'U', 1, 4, (/6,7,8,9/), 'RAVTHOM1', 0, 0, 0, 0, 
+     &   0, 4, 0, 0, 1, 0, 0, 0, 0, 0, 0, err
+     &   ) 
+         
+     
+! FORMULATION MIXTE
+      call SetVar
+     &   (
+     &   ED, 'P', 1, 1, (/5/), 'P0DISC', 1, 0, 0, 0, 1,  
+     &   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, err
+     &   ) 
+            
+      
+! EQUATION DE LA CHALEUR
+      if(Heat)then 
+         call SetVar
+     &   (
+     &   ED, 'T', 1, 4, (/1,2,3,4/), 'P1LAGR', 4, 1, 0, 0, 0, 0, 0, 0, 
+     &   0, 0, 0, 0, 0, 0, 0, err
+     &   ) 
+      endif
+      
+      
+! EQUATION DE TRANSPORT
+      if(Transport)then 
+         if(DG)then 
+            ED%ElNbDNode   = 4
+            ED%nbVertDNode = 1
+            ED%nbEdgeDNode = 0
+            ED%nbFaceDNode = 0
+            ED%nbIntDNode  = 0
+         
+            ELDOFIND(1:4) = (/1,2,3,4/)
+            ELDOFIND(1:4) = ELDOFIND(1:4) + ED%ElNbNode + ED%ElNbVect
+            call SetVar
+     &      (
+     &      ED, 'F1', 1, 4, ELDOFIND(1:4), 'P1LAGRDG', 0, 0, 0,  
+     &      0, 0, 0, 0, 0, 0, 0, 4, 1, 0, 0, 0, err
+     &      )
+     
+            if(nbFluid == 3)then 
+               call SetVar
+     &         (
+     &         ED, 'F2', 1, 4, ELDOFIND(1:4), 'P1LAGRDG', 0, 0, 0,  
+     &         0, 0, 0, 0, 0, 0, 0, 4, 1, 0, 0, 0, err
+     &         )
+            endif
+               
+         else
+            call SetVar
+     &      (
+     &      ED, 'F1', 1, 4, (/1,2,3,4/), 'P1LAGR', 4, 1, 0, 0,  
+     &      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, err
+     &      )  
+     
+            if(nbFluid == 3)then 
+               call SetVar
+     &         (
+     &         ED, 'F2', 1, 4, (/1,2,3,4/), 'P1LAGR', 4, 1, 0, 0,  
+     &         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, err
+     &         )
+            endif
+         endif
+      endif 
+
+! LE NOMBRE DE DEGRE DE LIBERTES TOLAL ET POUR CHAQUE VARIABLE(S)
+      ED%NBELDOF = 0
+      do i = 1, MAXELVAR
+         ED%NBELDOF = ED%NBELDOF + ED%Var(i)%NBELDOF
+      enddo
+      
+! ALLOCATIONS ET INITIALISATION
+      allocate(ED%elCoord(3,ED%ElNbNode + ED%ElNbDNode), stat=err)
+      if(err /= 0)then 
+         err = MEMORY_ERR()
+         call WriteErrMessage(err,'RaviartThomas')
+         return
+      endif
+      
+! COORDONNEES DES SOMMETS
+      ED%elCoord      = 0.0d0
+      ED%elCoord(1,2) = 1.0d0
+      ED%elCoord(2,3) = 1.0d0
+      ED%elCoord(3,4) = 1.0d0
+      
+! COORDONNEES DU NOEUD AU BARYCENTRE
+      ED%elCoord(:,5) = 0.25d0
+
+! COORDONNEES DES NOEUDS DISCONTINUES
+      if(DG)then
+         ELDOFIND(1:4) = (/1,2,3,4/)
+         ELDOFIND(1:4) = ELDOFIND(1:4) + ED%ElNbNode !+ ED%ElNbVect
+         
+         ED%elCoord(1:3,ELDOFIND(1:ED%ElNbDNode)) =
+     &   ED%elCoord(1:3,1:ED%ElNbDNode)
+      endif
+      err = OK()
+      return 
+      end subroutine RaviartThomas       
 !======================================================================!
 !                                                                      !
 !======================================================================!
@@ -3444,27 +3603,27 @@
 !======================================================================!
 !                                                                      !
 !======================================================================!
-      function FaceVectSign(ED,indVert,elFaceGraph,elNbFace) 
+      function FaceVectSign1(ED,indVert,elFaceGraph,elNbFace) 
       implicit none 
 ! SORTIE
-      double precision, dimension(4)            :: FaceVectSign
+      double precision, dimension(4)            :: FaceVectSign1
 ! ARGUMENTS
       type(ElementData), intent(in)             :: ED
       integer, dimension(:), intent(in)         :: indVert
-      integer, dimension(:,:), intent(in)	:: elFaceGraph
-      integer, intent(in)			:: elNbFace
+      integer, dimension(:,:), intent(in)       :: elFaceGraph
+      integer, intent(in)                       :: elNbFace
       
 ! VARIABLES
-      integer, dimension(3,6),parameter 	:: perm =
+      integer, dimension(3,6),parameter        :: perm =
      &   reshape((/1,2,3,2,3,1,3,1,2,1,3,2,2,1,3,3,2,1/),[3,6])   
-      integer, dimension(3,6)	         	:: p
-      integer, dimension(6)		 	:: ident
-      integer, dimension(6)		 	:: id
-      integer, dimension(3)              	:: ref
-      integer, dimension(3)			:: face
-      integer				 	:: i
-      integer				 	:: j
-      integer				 	:: facesign
+      integer, dimension(3,6)                  :: p
+      integer, dimension(6)                    :: ident
+      integer, dimension(6)                    :: id
+      integer, dimension(3)                    :: ref
+      integer, dimension(3)                    :: face
+      integer                                  :: i
+      integer                                  :: j
+      double precision                         :: facesign
       
 ! CHERCHE L'INFORMATION SUR L'ELEMENT DE REFERENCE
 
@@ -3472,53 +3631,167 @@
 ! MAPPING DES INDICES SUR LES INDICES [1 2 3]
       do i = 1, elNbFace
         face = indVert(elFaceGraph(:,i))
-	facesign = 1
-	if(face(1)>face(2) .and. face(1)>face(3))then
-	  ref(1) = 3
-	  if(face(2)>face(3))then
-	    ref(2) = 2
-	    ref(3) = 1
-	  else
-	    ref(3) = 2
-	    ref(2) = 1
-	  endif  
-	elseif(face(2)>face(1) .and. face(2)>face(3))then
-	  ref(2) = 3
-	  if(face(1)>face(3))then
-	    ref(1) = 2
-	    ref(3) = 1
-	  else
-	    ref(3) = 2
-	    ref(1) = 1
-	  endif
-	else
-	  ref(3) = 3
-	  if(face(1)>face(2))then
-	    ref(1) = 2
-	    ref(2) = 1
-	  else
-	    ref(2) = 2
-	    ref(1) = 1
-	  endif
-	endif 
+         facesign = 1.0d0
+         if(face(1)>face(2) .and. face(1)>face(3))then
+           ref(1) = 3
+           if(face(2)>face(3))then
+             ref(2) = 2
+             ref(3) = 1
+           else
+             ref(3) = 2
+             ref(2) = 1
+           endif  
+         elseif(face(2)>face(1) .and. face(2)>face(3))then
+           ref(2) = 3
+           if(face(1)>face(3))then
+             ref(1) = 2
+             ref(3) = 1
+           else
+             ref(3) = 2
+             ref(1) = 1
+           endif
+         else
+           ref(3) = 3
+           if(face(1)>face(2))then
+             ref(1) = 2
+             ref(2) = 1
+           else
+             ref(2) = 2
+             ref(1) = 1
+           endif
+         endif 
 
-	p = perm - spread(ref,2,6)
-	
-	id = abs(p(1,:))+abs(p(2,:))+abs(p(3,:))
-	
-	 
-	do j = 1, 6
-	    if(j>3 .and. id(j) == 0)then
-	      facesign = -1  
-	      exit
-	    endif
-	enddo
-	FaceVectSign(i) = facesign
-		
+        p = perm - spread(ref,2,6)
+   
+         id = abs(p(1,:))+abs(p(2,:))+abs(p(3,:))
+   
+          do j = 1, 6
+           if(j>3 .and. id(j) == 0)then
+             facesign = -1.0d0  
+           endif
+         enddo
+         FaceVectSign1(i) = facesign
       enddo
       
       return
-      end function FaceVectSign        
+      end function FaceVectSign1        
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      function FaceVectSign2(ind1,ind2,ind3) 
+      implicit none 
+! SORTIE
+      double precision                          :: FaceVectSign2
+! ARGUMENTS
+      integer, intent(in)                       :: ind1
+      integer, intent(in)                       :: ind2
+      integer, intent(in)                       :: ind3
+      
+! VARIABLES
+      integer, dimension(3,6),parameter        :: perm =
+     &   reshape((/1,2,3,2,3,1,3,1,2,1,3,2,2,1,3,3,2,1/),[3,6])   
+      integer, dimension(3,6)                  :: p
+      integer, dimension(6)                    :: ident
+      integer, dimension(6)                    :: id
+      integer, dimension(3)                    :: ref
+      integer, dimension(3)                    :: face
+      integer                                  :: i
+      integer                                  :: j
+      double precision                         :: facesign
+      
+! CHERCHE L'INFORMATION SUR L'ELEMENT DE REFERENCE
+
+
+! MAPPING DES INDICES SUR LES INDICES [1 2 3]
+      facesign = 1.0d0
+      if(ind1>ind2 .and. ind1>ind3)then
+         ref(1) = 3
+         if(ind2>ind3)then
+            ref(2) = 2
+            ref(3) = 1
+         else
+            ref(3) = 2
+            ref(2) = 1
+         endif  
+      elseif(ind2>ind1 .and. ind2>ind3)then
+         ref(2) = 3
+         if(ind1>ind3)then
+            ref(1) = 2
+            ref(3) = 1
+         else
+            ref(3) = 2
+            ref(1) = 1
+         endif
+      else
+         ref(3) = 3
+         if(ind1>ind2)then
+            ref(1) = 2
+            ref(2) = 1
+         else
+            ref(2) = 2
+            ref(1) = 1
+         endif
+      endif 
+
+      p = perm - spread(ref,2,6)
+   
+      id = abs(p(1,:))+abs(p(2,:))+abs(p(3,:))
+   
+      do j = 1, 6
+         if(j>3 .and. id(j) == 0)then
+            facesign = -1.0d0  
+            exit
+         endif
+      enddo
+      FaceVectSign2 = facesign
+      
+      
+      return
+      end function FaceVectSign2
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      logical function isEdgeVectorialVar(ED, var, err)
+      implicit none
+! ARGUMENT(S)
+      type(ElementData), intent(in)             :: ED
+      character(len=*), intent(in)              :: var
+      integer, intent(out)                      :: err
+
+! VARIABLES 
+      integer                                   :: i 
+      
+! CORPS DE LA FONCTION 
+      err = OK()
+      i = getVarID(var,err)
+      
+      if(err == 0) isEdgeVectorialVar = ED%Var(i)%EdgeVect
+
+      err = OK()
+      return
+      end function isEdgeVectorialVar      
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      logical function isFaceVectorialVar(ED, var, err)
+      implicit none
+! ARGUMENT(S)
+      type(ElementData), intent(in)             :: ED
+      character(len=*), intent(in)              :: var
+      integer, intent(out)                      :: err
+
+! VARIABLES 
+      integer                                   :: i 
+      
+! CORPS DE LA FONCTION 
+      err = OK()
+      i = getVarID(var,err)
+      
+      if(err == 0) isFaceVectorialVar = ED%Var(i)%FaceVect
+
+      err = OK()
+      return
+      end function isFaceVectorialVar      
 !======================================================================!
 !                                                                      !
 !======================================================================!
