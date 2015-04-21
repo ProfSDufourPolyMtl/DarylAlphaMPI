@@ -77,8 +77,8 @@ def DarylTestMain():
 	PMProblem     = ['darcy'    , 'darcyTransport']
 	PMEquation    = ['problem'  , 'problem'       ]
 	
-	MXProblem     = []#['ampere' , 'ampere_current']
-	MXEquation    = []#['problem', 'problem'   ]
+	MXProblem     = ['maxwell']#, 'ampere' , 'ampere_current']
+	MXEquation    = ['problem']#, 'problem', 'problem'   ]
 	
 	MixedProblem  = ['pois2fluids', 'pois2fluidsDG', 'pois3fluids', 'pois3fluidsDG', 'laplace', 'poisVisco', 'poisViscoDG', 'poisViscoUnstdDG']#['hartmann', 'laplace']
 	MixedEquation = ['problem'    , 'problem'      , 'problem'    , 'problem'      , 'problem', 'problem'  , 'problem'    , 'problem']#['problem' , 'problem']

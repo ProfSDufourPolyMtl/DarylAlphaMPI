@@ -8342,8 +8342,9 @@ CONTRAITES DE COURRANTS
       double precision                              :: NormErrT 
       double precision                              :: NormErrF
       double precision                              :: NormErrP
-       double precision, dimension(6)               :: NormErrTij
-       double precision, dimension(6)               :: NormErrd 
+      double precision, dimension(6)                :: NormErrTij
+      double precision, dimension(6)                :: NormErrd  
+      double precision, dimension(3)                :: NormErrH 
       double precision                              :: jac
       double precision, dimension(3)                :: USOL
       double precision, dimension(3,3)              :: GradUSOL
@@ -8353,19 +8354,23 @@ CONTRAITES DE COURRANTS
       double precision, dimension(3)                :: GradTSOL
       double precision                              :: FSOL 
       double precision                              :: UDivFSOL 
-       double precision                             :: UDivTijSOL
-       double precision, dimension(6)               :: TijSOL
-       double precision, dimension(6)               :: dSOL  
+      double precision                              :: UDivTijSOL
+      double precision, dimension(6)                :: TijSOL
+      double precision, dimension(6)                :: dSOL  
       double precision                              :: PSOL 
+      double precision, dimension(3)                :: HSOL
+      double precision, dimension(3)                :: CurlHSOL
       double precision                              :: h 
       double precision, dimension(:,:), pointer   :: elCoord => NULL()
       double precision                              :: time       
       integer, dimension(:,:), pointer          :: elFaceGraph  =>NULL()
       double precision                              :: ddum
+      integer                                       :: elNbEdge
 
       time = 1.0d0
   ! ACQUISITION DES DONNEES
       nbElement = getMeshNbElement(MP%SD%MD, err)
+      elNbEdge   = getElNbEdge(MP%SD%ED, err)
       normU   = .false.
       normH1U = .false.
       normH1T = .false.
@@ -8376,6 +8381,7 @@ CONTRAITES DE COURRANTS
       call DZEROS(3, NormErrU)
       call DZEROS(6, normErrTij)
       call DZEROS(6, normErrd)
+      call DZEROS(3, NormErrH)
       NormErrT = 0.0d0 
       NormErrF = 0.0d0
       NormErrP = 0.0d0
@@ -8908,6 +8914,70 @@ CONTRAITES DE COURRANTS
           enddo
 
         endif
+!                       LE CHAMP MAGNETIQUE (VECTORIEL)
+        if(getVarDOF(MP%SD%ED, 'H', err) > 0)then  
+! L'ORIENTATION DES ARRETES
+          MP%SD%elEdgeSign(1:elNbEdge) = 
+     &                            EdgeVectSign(MP%SD%ED,MP%SD%elVertInd)
+         
+! LES COEFFICIENTS 
+          call getElVarCoef(MP%SD%ED,'H',MP%SD%elNumbr,SOL,MP%EM%H,err)
+         
+! TRANSFORMATION DES INTERPOLANTS
+          call evalBkVI(MP%EM%HVI, MP%SD%Bk, MP%SD%elEdgeSign, err)
+          call evalBkVIGrad(MP%EM%HVI, MP%SD%Bk, MP%SD%elEdgeSign, err)
+          call evalBkVICurl(MP%EM%HVI, MP%SD%Bk, MP%SD%elEdgeSign, err)
+
+! INTERPOLATION DE h EN TOUT POINT DE Quad
+          call InterpBkVI(MP%EM%HVI, MP%EM%H, MP%EM%Hk, err)
+         
+! INTERPOLATION DE CURLH EN TOUT POINT DE Quad
+          call InterpBkVICurl(MP%EM%HVI,MP%EM%H,MP%EM%CurlHk,err)
+          
+          do k = 1, MP%SD%nbQuad3D
+            ddum = exp(MP%SD%Quad3DK(1,k)-0.5d0*MP%SD%Quad3DK(2,k)-
+     &              0.5d0*MP%SD%Quad3DK(3,k))
+            HSOL(1) = ddum
+            
+            HSOL(2) = ddum!1.5d0*ddum
+
+            HSOL(3) = ddum!9.0d0*ddum
+
+            CurlHSOL(1) = 0.0d0!(-123.0d0/4.0d0)*ddum
+
+            CurlHSOL(2) = (-3.0d0/2.0d0)*ddum 
+
+            CurlHSOL(3) = (3.0d0/2.0d0)*ddum
+
+            NormErrH(1) = NormErrH(1) + 
+     &         (MP%EM%Hk(1,k)-
+     &         HSOL(1))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+            NormErrH(1) = NormErrH(1) + 
+     &         (MP%EM%Hk(2,k)-
+     &         HSOL(2))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+            NormErrH(1) = NormErrH(1) + 
+     &         (MP%EM%Hk(3,k)-
+     &         HSOL(3))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+            NormErrH(1) = NormErrH(1) +
+     &                      (
+     &     (MP%EM%CurlHk(1,k)) - CurlHSOL(1) 
+     &                      )**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D 
+
+            NormErrH(1) = NormErrH(1) +
+     &                      (
+     &     (MP%EM%CurlHk(2,k)) - CurlHSOL(2)
+     &                      )**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D 
+
+            NormErrH(1) = NormErrH(1) +
+     &                      (
+     &     (MP%EM%CurlHk(3,k)) - CurlHSOL(3)
+     &                      )**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D 
+          enddo
+        
+        endif
       enddo
 
 ! NORME 
@@ -8989,7 +9059,26 @@ CONTRAITES DE COURRANTS
       do i = 1, idum 
         normErrd(1) = normErrd(1) + DRECV_BUF(i)
       enddo 
-      normErrd(1) = sqrt(normErrd(1))
+      normErrd(1) = sqrt(normErrd(1)) 
+
+! LE CHAMP MAGNETIQUE
+      idum = nbProc+1
+      call DZEROS(idum, DSEND_BUF) 
+      if(getVarDOF(MP%SD%ED, 'H', err)>0)then
+        DSEND_BUF(rank+1) = normErrH(1) 
+      endif
+
+      call MPI_ALLREDUCE
+     &         (
+     &          DSEND_BUF, DRECV_BUF, idum, MPI_DOUBLE,  
+     &          MPI_SUM, MPI_COMM_WORLD, err
+     &         )
+      normErrH(1) = 0.0d0 
+      do i = 1, idum 
+        normErrH(1) = normErrH(1) + DRECV_BUF(i)
+      enddo 
+      normErrH(1) = sqrt(normErrH(1))
+
 
       if(rank==0)then
         write(6,*) ''
@@ -9008,6 +9097,9 @@ CONTRAITES DE COURRANTS
   !        write(6,*) 'NORME H1 SUR T   : ', normErrT
         if(getVarDOF(MP%SD%ED, 'F1', err)>0)then 
           write(6,*) 'NORME L2 SUR F   : ', normErrF
+        endif
+        if(getVarDOF(MP%SD%ED, 'H', err)>0)then 
+          write(6,*) 'NORME SUR H   : ', normErrH(1)
         endif
       endif 
 
