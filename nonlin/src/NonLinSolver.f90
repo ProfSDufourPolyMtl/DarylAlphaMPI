@@ -112,7 +112,8 @@
       logical                                   :: DG           =.false.
       double precision                          :: DGResNRMP    = 0.0d0
       double precision                          :: DGdSNRMP     = 0.0d0
-      double precision                          :: DGdSNRMINF = 0.0d0
+      double precision                          :: DGdSNRMINF   = 0.0d0
+      double precision                          :: DGSOLNRMP    = 0.0d0 
       double precision                          :: DGSOLTol     = 0.0d0
       double precision                          :: DGresTol     = 0.0d0 
       integer                                   :: DGMaxIter    = 0
@@ -1149,6 +1150,7 @@
         dSNRMP   = 0.0d0
         dSNRMINF = 0.0d0
         dSNRMWRMS= 1.0d0
+        SNRMP    = 0.0d0 
         ResNRMP  = MPI_DNRMP
      &              (
      &              NLS%nbUnknown,NLS%RHS,P,NLS%WEIGHT,NLS%SHARE_PART
@@ -1161,6 +1163,8 @@
           NLS%DGdSNRMP  = 0.0d0
           if(dSNRMINF<NLS%DGdSNRMINF) dSNRMINF = NLS%DGdSNRMINF
           NLS%DGdSNRMINF = 0.0d0
+          SNRMP         = (NLS%DGSOLNRMP**P+SNRMP**P)**(1.0d0/P)
+          NLS%DGSOLNRMP = 0.0d0 
         endif
 
         Res0NRMP = ResNRMP
@@ -1213,11 +1217,14 @@
           return
         endif
 
+        maxNbIterTot = NLS%maxPicard + NLS%maxNewton
+
       elseif(NLS%DG)then
          SOC1 = GOON 
+         maxNbIterTot = 1
       endif
 
-      maxNbIterTot = NLS%maxPicard + NLS%maxNewton
+!       maxNbIterTot = NLS%maxPicard + NLS%maxNewton
       iterNbTot = 0
 
       do while(SOC1 == GOON .and. iterNbTot < maxNbIterTot) ! ON EST RENDU LA
@@ -1524,7 +1531,8 @@
      &           (
      &           NLS, NLS%SOL(1)%DP, NLS%dSOL, NLS%dSOLdt, NLS%SOLcj, 
      &           NLS%nbElement, NLS%time, NLS%diff, NLS%DGResNRMP,  
-     &           NLS%DGdSNRMP, NLS%DGdSNRMINF, P, err
+     &           NLS%DGdSNRMP, NLS%DGdSNRMINF, NLS%DGSOLNRMP, P, SOC, 
+     &           err
      &           )
 
           if(err /= OK())then
@@ -1533,20 +1541,26 @@
             return
           endif
 
-          ResNRMP = (NLS%DGResNRMP**P+ResNRMP**P)**(1.0D0/P)
-          dSNRMP  = (NLS%DGdSNRMP**P+dSNRMP**P)**(1.0D0/P)
+! VERIFICATION DE L'ETAT DE CONVERGENCE
+          if(SOC /= GOON .and. SOC /= CONVERGENCE) then
+            err = DIVERGENCE
+            return
+          endif
+
+!           ResNRMP = (NLS%DGResNRMP**P+ResNRMP**P)**(1.0D0/P)
+!           dSNRMP  = (NLS%DGdSNRMP**P+dSNRMP**P)**(1.0D0/P)
                    
-          if(dSNRMINF<NLS%DGdSNRMINF) dSNRMINF = NLS%DGdSNRMINF
+!           if(dSNRMINF<NLS%DGdSNRMINF) dSNRMINF = NLS%DGdSNRMINF
 
-          SOC = StatusOfConvergence
-     &         (
-     &         NLS, 0.0d0, 0.0d0, NLS%DGdSNRMINF, NLS%DGResNRMP, 0.0d0, 
-     &         iterNb, NLS%maxPicard
-     &         )  
+!           SOC = StatusOfConvergence
+!      &         (
+!      &         NLS, 0.0d0, NLS%DGdSNRMP, NLS%DGdSNRMINF, NLS%DGResNRMP, 
+!      &         0.0d0, iterNb, NLS%maxPicard
+! !      &         )  
 
-          NLS%DGResNRMP   = 0.0d0
-          NLS%DGdSNRMP    = 0.0d0
-          NLS%DGdSNRMINF  = 0.0d0
+!           NLS%DGResNRMP   = 0.0d0
+!           NLS%DGdSNRMP    = 0.0d0
+!           NLS%DGdSNRMINF  = 0.0d0
 
            
         endif
@@ -1612,6 +1626,7 @@
         if(NLS%DG)then
           ResNRMP = (NLS%DGResNRMP**P+ResNRMP**P)**(1.0D0/P)
           dSNRMP  = (NLS%DGdSNRMP**P+dSNRMP**P)**(1.0D0/P)
+          SNRMP   = (NLS%DGSOLNRMP**P+SNRMP**P)**(1.0d0/P)
                
           if(dSNRMINF<NLS%DGdSNRMINF) dSNRMINF = NLS%DGdSNRMINF
           NLS%DGResNRMP   = 0.0d0
@@ -1625,7 +1640,7 @@
 
         errRel = dSNRMP
         if(SNRMP > 1.0d-12) errRel = dSNRMP/SNRMP
-            
+
         iterNbTot = iterNbTot + 1
                
 ! ECRITURE DES ERREURS ABSOLUES INITIALES ET DE L'ERREUR RELATIVE
@@ -2024,7 +2039,7 @@
       subroutine DGSOLVER
      &           (
      &           NLS, SOL, dSOL, dSOLdt, SOLcj, nbElement, time, diff, 
-     &           ResNRMP, dSOLNRMP, dSOLNRMINF, P, err
+     &           ResNRMP, dSOLNRMP, dSOLNRMINF, SOLNRMP, P, SOC, err
      &           )
       implicit none 
 ! ARGUMENTS
@@ -2039,7 +2054,9 @@
       double precision, intent(inout)                 :: ResNRMP
       double precision, intent(inout)                 :: dSolNRMP
       double precision, intent(inout)                 :: dSolNRMINF
+      double precision, intent(inout)                 :: SOLNRMP
       double precision, intent(in)                    :: P
+      integer, intent(inout)                          :: SOC  
       integer, intent(out)                            :: err
 
 ! VARIABLES
@@ -2050,7 +2067,7 @@
       integer                                   :: iterNb
       integer                                   :: rank 
       integer                                   :: nbProc 
-      double precision                          :: SOLNRMP   
+!       double precision                          :: SOLNRMP   
       double precision                          :: errRel   
       character(len=5)                          :: var
       character(len=CST_BUFFLEN)                :: from
@@ -2078,7 +2095,7 @@
 
 ! INITIALISATION
       from = 'NSEDGSOLVER'   
-      if(message .and. rank==0)then
+      if(rank==0)then
         write(IOS_STDOUT,*)
          write(IOS_STDOUT,'(a)')
      &   ' ___________________________________________________________ '
@@ -2221,7 +2238,11 @@
 
           errRel = dSOLNRMP/SOLNRMP
         
-          if(errRel < NLS%DGSolTol .and. ResNRMP < NLS%DGResTol)then
+!           if(errRel < NLS%DGSolTol .and. ResNRMP < NLS%DGResTol)then
+!             GOON = .false.
+!           endif
+        
+          if(dSOLNRMP < NLS%DGSolTol .and. ResNRMP < NLS%DGResTol)then
             GOON = .false.
           endif
 
@@ -2247,7 +2268,12 @@
         write(IOS_STDOUT,*)
         write(IOS_STDOUT,'(a)') '-------------------------'
       endif
-      
+
+      SOC = StatusOfConvergence
+     &         (
+     &         NLS, 0.0d0, dSOLNRMP, dSOLNRMINF, ResNRMP, 0.0d0,  
+     &         iterNb, NLS%DGMaxIter
+     &         ) 
       
       err = OK()
       return
