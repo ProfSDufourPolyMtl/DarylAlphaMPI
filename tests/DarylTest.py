@@ -80,8 +80,8 @@ def DarylTestMain():
 	MXProblem     = ['maxwell']#, 'ampere' , 'ampere_current']
 	MXEquation    = ['problem']#, 'problem', 'problem'   ]
 	
-	MixedProblem  = ['pois2fluids', 'pois2fluidsDG', 'pois3fluids', 'pois3fluidsDG', 'laplace', 'poisVisco', 'poisViscoDG', 'poisViscoUnstdDG']#['hartmann', 'laplace']
-	MixedEquation = ['problem'    , 'problem'      , 'problem'    , 'problem'      , 'problem', 'problem'  , 'problem'    , 'problem']#['problem' , 'problem']
+	MixedProblem  = ['pois2fluids', 'pois2fluidsDG', 'pois3fluids', 'pois3fluidsDG', 'laplace', 'poisVisco', 'poisViscoDG', 'poisViscoUnstdDG', 'laplaceVN', 'laplaceVNConfLog', 'poisViscoDGConfLog']#['hartmann', 'laplace']
+	MixedEquation = ['problem'    , 'problem'      , 'problem'    , 'problem'      , 'problem', 'problem'  , 'problem'    , 'problem'		  , 'problem'  , 'problem'		   , 'problem'           ]#['problem' , 'problem']
 	
 	problem  = []
 	equation = []

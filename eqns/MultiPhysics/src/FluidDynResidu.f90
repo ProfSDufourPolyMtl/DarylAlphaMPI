@@ -757,7 +757,8 @@
       logical                                   :: ISNAN
            
       call DZEROS(3*nbPhiU, RW%RESIDU(1:3*nbPhiU))
-
+!         write(6,*) A 
+!         write(6,*) abs(jac) 
 ! CONSTRUCTION dU TERME VISQUEUX
       do n = 1, nbPhiU
             do k= 1, nbQuad 
@@ -802,9 +803,10 @@
             enddo
 
        enddo
-
+       
       RW%RESIDU(1:3*nbPhiU) = RW%RESIDU(1:3*nbPhiU)*ABS(jac)*A
       elRHS(1:3*nbPhiU)     = elRHS(1:3*nbPhiU) + RW%RESIDU(1:3*nbPhiU)
+      
       
 ! TERME A AJOUTER POUR LA DERIVEE NUMERIQUE
 !       call DViscous

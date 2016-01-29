@@ -28,8 +28,8 @@
      &   Boussinesq, Tk, PhiT, nbPhiT, BRefTemp, FDalphak, Tijk,  
      &   GradTijk, dk, ExtForce, Forcek, DForcek, gravity, Gravityk, 
      &   centrifugal, CapForce, CapForcek, nbCap, coriolis, lorentz, 
-     &   Viscoel, Adim, DVESSParam, nbQuad, Quad, Weight, jac, elDim,  
-     &   buildmat, diff, elMat, elRHS, err
+     &   ViscoElastic, isDVESS,  Adim, DVESSParam, nbQuad, Quad, Weight,  
+     &   jac, elDim, buildmat, diff, elMat, elRHS, err
      &   )
       implicit none
 ! ARGUMENTS
@@ -85,7 +85,8 @@
       integer, intent(in)                             :: nbCap
       logical, intent(in)                             :: coriolis
       logical, intent(in)                             :: lorentz 
-      logical, intent(in)                             :: Viscoel
+      logical, intent(in)                             :: ViscoElastic
+      logical, intent(in)                             :: isDVESS
       double precision, dimension(:), intent(in)      :: Adim
       double precision, intent(in)                    :: DVESSParam
       integer, intent(in)                             :: nbQuad
@@ -138,7 +139,7 @@
      &  )
 
 ! LA VISCOELASTICITE 
-      if(Viscoel)then
+      if(isDVESS)then
 
         call FDViscoelasticDVESS
      &  (
@@ -146,6 +147,9 @@
      &  nbQuad, weight, jac, DVESSParam, dk, buildMat, diff, elMat, 
      &  elRHS, err
      &  )
+      endif 
+
+      if(ViscoElastic)then
 
         call FDViscousViscoelastic
      &  (
@@ -239,7 +243,7 @@
      &   time, Forcek, SUPG, DG, Adim, lambda,  
      &   lambda2D, eta, eps, alpha, nbQuad, Weight, jac, elDim, 
      &   elNbFace, FaceNormal, nbQuad2D, Weight2D, FaceJac2D, buildmat, 
-     &   diff, elMat, elRHS, model, err
+     &   diff, elMat, elRHS, model, stabLC, stabLCParam, err
      &   )
       implicit none
 ! ARGUMENTS
@@ -290,6 +294,8 @@
       double precision, dimension(:,:), intent(inout) :: elMat
       double precision, dimension(:), intent(inout)   :: elRHS
       character(len=*), intent(in)                    :: model
+      logical, intent(in)                             :: stabLC
+      double precision, intent(in)                    :: stabLCParam
       integer, intent(out)                            :: err   
 
       integer                                         :: j,i
@@ -401,44 +407,225 @@
           call VEPTTTau
      &    (
      &  RW, ED, PhiU, nbPhiU, Uk, Tij, Tijk, PhiTij, BkGradPhiTij, 
-     &  nbPhiTij, GradTijk, Adim(33), lambda, eps, eta, nbQuad, weight, 
-     &  jac, buildMat, diff, elMat, elRHS, DG, err
+     &  nbPhiTij, GradTijk, Adim(33), Adim(41), lambda, eps, eta, 
+     &  nbQuad, weight, jac, buildMat, diff, elMat, elRHS, DG, err
      &    )
 
           if(SUPG)then
             call VESUPGPTTTau
      &      (
      &    RW, ED, PhiU, nbPhiU, Uk, Tij, Tijk, PhiTij, BkGradPhiTij, 
-     &    nbPhiTij, GradTijk, Adim(33), lambda, eps, eta, nbQuad, 
-     &    weight, jac, elDim, buildMat, diff, elMat, elRHS, DG, err
+     &    nbPhiTij, GradTijk, Adim(33), Adim(41), lambda, eps, eta, 
+     &    nbQuad, weight, jac, elDim, buildMat, diff, elMat, elRHS, DG, 
+     &    err
      &      )
           endif
          
         case('GIESEKUS')
+! PARTIE Tij*Tij
           call VEGiesekusTau
      &    (
      &  RW, ED, PhiU, nbPhiU, Uk, Tij, Tijk, PhiTij, BkGradPhiTij, 
-     &  nbPhiTij, GradTijk, Adim(33), lambda, alpha, eta, nbQuad, 
-     &  weight, jac, buildMat, diff, elMat, elRHS, DG, err
+     &  nbPhiTij, GradTijk, Adim(33), Adim(41), lambda, alpha, eta, 
+     &  nbQuad, weight, jac, buildMat, diff, elMat, elRHS, DG, err
      &    )
           if(SUPG)then
             call VESUPGGiesekusTau
      &      (
      &  RW, ED, PhiU, nbPhiU, Uk, Tij, Tijk, PhiTij, BkGradPhiTij, 
-     &  nbPhiTij, GradTijk, Adim(33), lambda, alpha, eta, nbQuad, 
-     &  weight, jac, elDim, buildMat, diff, elMat, elRHS, DG, err
+     &  nbPhiTij, GradTijk, Adim(33), Adim(41), lambda, alpha, eta, 
+     &  nbQuad, weight, jac, elDim, buildMat, diff, elMat, elRHS, DG, 
+     &  err
      &      )
+          endif
+
+! PARTIE Tij
+          call VEOldroyldBTau
+     &    (
+     &  RW, ED, PhiU, nbPhiU, Uk, Tij, PhiTij, BkGradPhiTij, nbPhiTij, 
+     &  GradTijk, Adim(33), lambda, nbQuad, weight, jac, buildMat, diff, 
+     &  elMat, elRHS, DG, err
+     &    )
+      
+          if(SUPG)then
+            call VESUPGOldroyldBTau
+     &      (
+     &    RW, ED, PhiU, nbPhiU, Uk, Tij, PhiTij, BkGradPhiTij, nbPhiTij, 
+     &    GradTijk, Adim(33), lambda, nbQuad, weight, jac, elDim, 
+     &    buildMat, diff, elMat, elRHS, DG, err
+     &    )
           endif
                   
         case default      
           err = FAILURE()
           call WriteErrMessage(err,'Model Viscoelastic')
           return 
-      end select
+      end select      
+
+      if(stabLC)then 
+
+        call VEOldroyldBTau
+     &    (
+     &  RW, ED, PhiU, nbPhiU, Uk, Tij, PhiTij, BkGradPhiTij, nbPhiTij, 
+     &  GradTijk, stabLCParam, lambda, nbQuad, weight, jac, buildMat, 
+     &  diff, elMat, elRHS, DG, err
+     &    )
+      
+        if(SUPG)then
+          call VESUPGOldroyldBTau
+     &      (
+     &    RW, ED, PhiU, nbPhiU, Uk, Tij, PhiTij, BkGradPhiTij, nbPhiTij, 
+     &    GradTijk, stabLCParam, lambda, nbQuad, weight, jac, elDim, 
+     &    buildMat, diff, elMat, elRHS, DG, err
+     &    )
+        endif
+      endif
       
       err = OK()
       return 
       end subroutine Viscoelastic 
+!======================================================================!
+! EQUATION DE LA VISCOELASTICITE POUR LA CONFORMATION EN LOG           !
+!======================================================================!  
+      subroutine ViscoelasticConfLog
+     &   (
+     &   RW, ED, Sij, dSijdt, FaceDDL, PhiTij, PhiTij2D, inflowFace, 
+     &   BkGradPhiTij, nbPhiTij, Sijk, dSijkdt, GradSijk, PhiU, 
+     &   BkGradPhiU, nbPhiU, Uk, GradUk, FaceUk, UNI, unsteady, Cj,  
+     &   time, Forcek, SUPG, DG, Adim, lambda,  
+     &   lambda2D, eta, eps, alpha, nbQuad, Weight, jac, elDim, 
+     &   elNbFace, FaceNormal, nbQuad2D, Weight2D, FaceJac2D, buildmat, 
+     &   diff, elMat, elRHS, err
+     &   )
+      implicit none
+! ARGUMENTS
+      type(VEResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:,:,:), intent(in)  :: Sij
+      double precision, dimension(:,:,:), intent(in)  :: dSijdt
+      double precision, dimension(:,:,:,:), intent(in):: FaceDDL
+      double precision, dimension(:,:), intent(in)    :: PhiTij
+      double precision, dimension(:,:,:), intent(in)  :: PhiTij2D
+      logical, dimension(:), intent(in)               :: inflowFace
+      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiTij
+      integer, intent(in)                             :: nbPhiTij
+      double precision, dimension(:,:,:), intent(in)  :: Sijk 
+      double precision, dimension(:,:,:), intent(in)  :: dSijkdt
+      double precision, dimension(:,:,:,:), intent(in):: GradSijk
+      double precision, dimension(:,:), intent(in)    :: PhiU
+      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiU
+      double precision, dimension(:,:), intent(in)    :: Uk
+      double precision, dimension(:,:,:), intent(in)  :: GradUk
+      double precision, dimension(:,:,:), intent(in)  :: FaceUk
+      integer, intent(in)                             :: nbPhiU
+      type(NodalInterp), intent(in)                   :: UNI
+      logical, intent(in)                             :: unsteady
+      double precision, intent(in)                    :: Cj
+      double precision, intent(in)                    :: time
+      double precision, dimension(:,:,:), intent(in)  :: Forcek
+      logical, intent(in)                             :: SUPG
+      logical, intent(in)                             :: DG 
+      double precision, dimension(:), intent(in)      :: Adim
+      double precision, dimension(:), intent(in)      :: lambda 
+      double precision, dimension(:,:), intent(in)    :: lambda2D
+      double precision, dimension(:), intent(in)      :: eta 
+      double precision, dimension(:), intent(in)      :: eps 
+      double precision, dimension(:), intent(in)      :: alpha 
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      double precision, dimension(:), intent(in)      :: elDim
+      integer, intent(in)                             :: elNbFace
+      double precision, dimension(:,:), intent(in)    :: FaceNormal
+      integer, intent(in)                             :: nbQuad2D
+      double precision, dimension(:), intent(in)      :: Weight2D
+      double precision, dimension(:), intent(in)      :: FaceJac2D
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err   
+
+! VARIABLES 
+      integer                                         :: j,i
+      integer                                         :: n 
+      character(len=16)                               :: buffer  
+      double precision, dimension(6,6)                :: M 
+      double precision, dimension(18,18)              :: M1 
+      double precision, dimension(6)                  :: V
+      integer                                         :: info
+      double precision                                :: ddum 
+      double precision                                :: ddum1
+      double precision, dimension(6)                  :: a
+      double precision                                :: sigma 
+      logical                                         :: ldum 
+
+! CONSTRUCTION DU SYSTEME ELEMENTAIRE ELEMENTAIRE 
+! LE TERME TRANSITOIRE
+      if(unsteady)then 
+        call VETimeMassTauLC
+     &  (
+     &  RW, ED, dSijdt, PhiTij, nbPhiTij, Cj, Adim(30), nbQuad, 
+     &  weight, jac,buildMat, diff, elMat, elRHS, DG, err
+     &  )
+         
+        if(SUPG)then
+          call VESUPGTimeMassTauLC
+     &    (
+     &    RW, ED, PhiU, nbPhiU, dSijdt, PhiTij, BkGradPhiTij, nbPhiTij, 
+     &    Uk, dSijkdt, Cj, Adim(30), nbQuad, weight, jac, elDim, 
+     &    buildMat, diff, elMat, elRHS, DG, err
+     &    )
+        endif         
+      endif
+
+! LE TERME DE CONVECTION
+      call VEConvecTauLC
+     &  (
+     &  RW, ED, PhiU, nbPhiU, Uk, Sij, PhiTij, BkGradPhiTij, nbPhiTij, 
+     &  GradSijk, Adim(31), nbQuad, weight, jac, buildMat, diff, 
+     &  elMat, elRHS, DG, err
+     &  )
+     
+      if(SUPG)then
+        call VESUPGConvecTauLC
+     &  (
+     &  RW, ED, PhiU, nbPhiU, UNI, Sij, BkGradPhiTij, nbPhiTij, Uk,  
+     &  GradSijk, Adim(31), nbQuad, weight, jac, elDim,  
+     &  buildMat, diff, elMat, elRHS, DG, err
+     &  )
+      endif
+
+! LE FLUX NUMERIQUE
+      if(DG)then
+        call VENumFluxTijLC
+     &  (
+     &  RW, ED, Sij, FaceDDL, PhiTij2D, nbPhiTij, FaceUk, inflowFace,   
+     &  Adim(31), lambda2D, elNbFace, FaceNormal, nbQuad2D, weight2D,  
+     &  FaceJac2D, elMat, elRHS, err
+     &  )
+      endif
+
+! LE TERME RHS DE LA CONFORMATION EN LOG 
+      call VEForce
+     &  (
+     &  RW, ED, PhiTij, nbPhiTij, Forcek, 1.0d0, nbQuad, 
+     &  weight, jac, buildMat, diff, elMat, elRHS, DG, err
+     &  )
+
+      if(SUPG)then 
+        call VESUPGForce
+     &    (
+     &    RW, ED, PhiTij, BkGradPhiTij, nbPhiTij, PhiU, nbPhiU, Uk, 
+     &    Forcek, 1.0d0, nbQuad, weight, jac, elDim, 
+     &    buildMat, diff, elMat, elRHS, DG, err
+     &    )
+      endif  
+
+
+      err = OK()
+      return 
+      end subroutine ViscoelasticConfLog
 !======================================================================!
 ! EQUATION DE LA CHALEUR                                               !
 !======================================================================!      

@@ -280,4 +280,278 @@
 !======================================================================!
 !                                                                      !
 !======================================================================!
+      subroutine DirectSolve(A,x,b,solver, err)
+      implicit none 
+! ARGUMENT(S)
+      type(Matrix), intent(inout)                     :: A
+      double precision, dimension(:), intent(inout)   :: x
+      double precision, dimension(:), intent(inout)   :: b
+      character(len=*)                                :: solver
+      integer, intent(out)                            :: err
+
+! VARIABLE(S)
+      double precision, dimension(:), pointer   :: AVal         =>NULL()
+      integer, dimension(:), pointer            :: ACol         =>NULL()
+      integer, dimension(:), pointer            :: ARow         =>NULL()
+      integer                                   :: ARowDim
+      integer                                   :: AColDim
+      integer                                   :: i 
+      double precision, dimension(:), pointer   :: LS          => NULL()
+      double precision, dimension(:), pointer   :: RS          => NULL()
+      double precision                          :: nrminf      =  0.0d0
+      double precision                          :: tol
+
+! HERE WE GO!
+      select case(trim(solver))
+#ifdef PARDISO_
+      case('PDS')
+! CONVERTION LA MATRICE AU BON FORMAT (**CONVERTION DESTRUCTIVE**)
+         if(.not. isMatStorage(A,'CRS'))then
+            call matConvert(A,'CRS', err)
+            if(err /= OK())then
+               err = FAILURE()
+               call WriteErrMessage(err, 'DirectSolve')
+               return
+            endif 
+         endif 
+
+! REINITIALISATION DES POINTEURS
+         nullify(ACol)
+         nullify(ARow)
+         nullify(AVal)
+
+! RECCUPERATION DES TABLES DE LA MATRICE ET SA DIMENSION
+         call getMatTbl(A, ARow, ACol, AVal, err)
+         ARowDim = getRowDim(A)
+
+! ALLOCATION 
+         allocate(LS(ARowDim), stat=err)
+         if(err==0) allocate(RS(ARowDim), stat=err)
+         if(err /= 0)then 
+            err = MEMORY_ERR()
+            call WriteErrMessage(err, 'DirectSolve')
+            return
+         endif
+         
+! REMISE A L'ECHELLE
+         call ComputeRescale(A, LS, RS, err)
+         call Rescale(A, LS, RS, err)
+         call DXDIVY(ARowDim,b,LS)
+         
+         nrminf = DNRMINF(ARowDim,b)
+         tol    = 0.5d0*epsilon(1.0d0)
+      
+         if(nrminf <= tol)then 
+            nrminf = 1.0d0
+         else
+            call DSCAL(ARowDim, 1.0d0/nrminf, b, 1)
+            do i = 1, ARowDim
+               if(abs(b(i))<=tol) b(i) = 0.0d0
+            enddo
+         endif
+         
+! APPEL DU SOLVEUR
+         call PardisoSolve(ARowDim, AVal, ARow, ACol, x, b, err)
+
+         if(err /= OK())then
+            err = FAILURE()
+            call WriteErrMessage(err, 'DirectSolve')
+         else
+            err = OK()
+         endif 
+         
+! REMISE A L'ECHELLE
+         call DSCAL(ARowDim, nrminf, x, 1)
+         call DXDIVY(ARowDim,x,RS)   
+         call Unrescale(A, LS, RS, err)
+   
+! DESALLOCATION
+         deallocate(LS)
+         deallocate(RS)
+         nullify(LS)
+         nullify(RS)
+#endif
+      
+      case default
+         err = INVALID_ARG_ERR()
+         call WriteErrMessage(err, 'DirectSolve')
+      end select
+      
+      
+
+      return 
+      end subroutine DirectSolve
+!======================================================================!
+!                                                                      !
+!======================================================================!
+#ifdef PARDISO_MKL_
+      subroutine PardisoSolve
+     &  (
+     &   ARowDim, AVal, ARowPtr, AColInd, x, b, err
+     &  )
+      implicit none 
+! ARGUMENTS
+      integer, intent(in)                             :: ARowDim
+      double precision, dimension(:), intent(in)      :: AVal
+      integer, dimension(:), intent(in)               :: ARowPtr
+      integer, dimension(:), intent(in)               :: AColInd
+      double precision, dimension(:), intent(inout)   :: x
+      double precision, dimension(:), intent(inout)   :: b
+      integer, intent(out)                            :: err
+
+! VARIABLES
+      integer                                   :: nrhs        = 0
+      integer                                   :: maxfct      = 0
+      integer                                   :: mnum        = 0
+      integer                                   :: mtype       = 0
+      integer                                   :: phase       = 0
+      integer                                   :: msglvl      = 0
+      integer                                   :: idum        = 0
+
+      integer, dimension(64)                    :: iparm       = 0
+      integer*8, dimension(64)                  :: pt          = 0
+
+      double precision                          :: ddum        = 0.0d0
+
+! INITIALISATION
+      mtype     = 11 ! MATRICE REEl NON-SYMETRIQUE
+      call pardisoinit(pt, mtype, iparm)
+
+      msglvl    = 0 
+      nrhs      = 1
+      maxfct    = 1 
+      mnum      = 1
+
+! RESOLUTION DU SYSTEME Mx = b
+      phase     = 13  
+      iparm(8)  = 1 
+      iparm(60) = 0
+
+      call pardiso 
+     &  (
+     &   pt, maxfct, mnum, mtype, phase, ARowDim, AVal, ARowPtr,
+     &   AColInd, idum, nrhs, iparm, msglvl, b, x, err
+     &  )
+
+      if( err /= 0) then
+         err = FAILURE()
+         call WriteErrMessage(err, 'PardisoSolve1')
+         return
+      endif 
+
+! LIBERATION DE LA MEMOIRE INTERNE DE PARDISO
+      phase     = -1
+      call pardiso 
+     &  (
+     &   pt, maxfct, mnum, mtype, phase, ARowDim, ddum, idum, idum,
+     &   idum, nrhs, iparm, msglvl, ddum, ddum, err
+     &  )
+
+      if( err /= 0) then
+         err = FAILURE()
+         call WriteErrMessage(err, 'PardisoSolve2')
+      else
+         err = OK()
+      endif 
+
+      return
+      end subroutine PardisoSolve
+#endif
+!======================================================================!
+!                                                                      !
+!======================================================================!
+#ifdef PARDISO_PRJ_
+      subroutine PardisoSolve
+     &  (
+     &   ARowDim, AVal, ARowPtr, AColInd, x, b, err
+     &  )
+      implicit none 
+! ARGUMENTS
+      integer, intent(in)                             :: ARowDim
+      double precision, dimension(:), intent(in)      :: AVal
+      integer, dimension(:), intent(in)               :: ARowPtr
+      integer, dimension(:), intent(in)               :: AColInd
+      double precision, dimension(:), intent(inout)   :: x
+      double precision, dimension(:), intent(inout)   :: b
+      integer, intent(out)                            :: err
+
+! VARIABLES
+      integer                                   :: nrhs        = 0
+      integer                                   :: maxfct      = 0
+      integer                                   :: mnum        = 0
+      integer                                   :: mtype       = 0
+      integer                                   :: phase       = 0
+      integer                                   :: msglvl      = 0
+      integer                                   :: idum        = 0
+
+      integer, dimension(64)                    :: iparm       = 0
+      double precision, dimension(64)           :: dparm       = 0.0d0
+      integer*8, dimension(64)                  :: pt          = 0
+
+      double precision                          :: ddum        = 0.0d0
+
+! INITIALISATION
+      mtype     = 11 ! MATRICE REEl NON-SYMETRIQUE
+      call pardisoinit(pt, mtype, 0, iparm, dparm, err)
+
+      iparm(3)  = 1
+      msglvl    = 0 
+      nrhs      = 1
+      maxfct    = 1 
+      mnum      = 1
+
+! RESOLUTION DU SYSTEME Mx = b
+      phase     = 13  
+      iparm(8)  = 1 
+      iparm(60) = 0
+
+      
+      phase     = 11 
+      call pardiso 
+     &  (
+     &   pt, maxfct, mnum, mtype, phase, ARowDim, AVal, ARowPtr,
+     &   AColInd, idum, nrhs, iparm, msglvl, ddum, ddum, err, dparm
+     &  )
+     
+      phase     = 22
+      call pardiso 
+     &  (
+     &   pt, maxfct, mnum, mtype, phase, ARowDim, AVal, ARowPtr,
+     &   AColInd, idum, nrhs, iparm, msglvl, ddum, ddum, err, dparm
+     &  )
+     
+      phase     = 33
+      call pardiso 
+     &  (
+     &   pt, maxfct, mnum, mtype, phase, ARowDim, AVal, ARowPtr,
+     &   AColInd, idum, nrhs, iparm, msglvl, b, x, err, dparm
+     &  )
+
+      if( err /= 0) then
+         err = FAILURE()
+         call WriteErrMessage(err, 'PardisoSolve1')
+         return
+      endif 
+
+! LIBERATION DE LA MEMOIRE INTERNE DE PARDISO
+      phase     = -1
+      call pardiso 
+     &  (
+     &   pt, maxfct, mnum, mtype, phase, ARowDim, ddum, idum, idum,
+     &   idum, nrhs, iparm, msglvl, ddum, ddum, err, dparm
+     &  )
+
+      if( err /= 0) then
+         err = FAILURE()
+         call WriteErrMessage(err, 'PardisoSolve2')
+      else
+         err = OK()
+      endif 
+
+      return
+      end subroutine PardisoSolve
+#endif
+!======================================================================!
+!                                                                      !
+!======================================================================!
       end module MPI_LinearSolverMod

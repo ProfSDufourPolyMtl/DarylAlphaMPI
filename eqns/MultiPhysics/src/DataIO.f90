@@ -34,7 +34,8 @@
      &  Stokes, FDElType, FDConvection, FDViscoel, FDViscoelModel, 
      &  FDViscoelForm, FDGravity, FDBoussinesq, FDBoussRefTemp, 
      &  FDCentrifugal, FDCoriolis, 
-     &  FDCapForce, FDLorentz, FDExtForce, VESUPG, VEDG, DVESSParam, 
+     &  FDCapForce, FDLorentz, FDExtForce, VESUPG, VEDG, isDVESS, 
+     &  DVESSParam, VEElType, StabLC, StabLCParam,
      &  Heat, HTElType, HTConvection,
      &  HTViscDiss, HTJoule, HTExtForce, Transport, TRElType, 
      &  TRExtForce, TRMasse, TRSUPG, TRDG, TRDGSL, TRDGSLType, TReps, 
@@ -65,7 +66,11 @@
       logical, intent(out)                         :: FDExtForce
       logical, intent(out)                         :: VESUPG
       logical, intent(out)                         :: VEDG 
+      logical, intent(out)                         :: isDVESS
       double precision, intent(out)                :: DVESSParam
+      character(len=*), intent(out)                :: VEElType
+      logical, intent(out)                         :: StabLC
+      double precision, intent(out)                :: StabLCParam
       
       logical, intent(out)                         :: Heat
       character(len=*), intent(out)                :: HTElType
@@ -307,6 +312,12 @@
       read(IOS_DATA, *) Adim(38)
       read(IOS_DATA, *) Adim(39)
       read(IOS_DATA, *) Adim(40)
+
+      read(IOS_DATA, *) StabLCParam
+      read(IOS_DATA, *) StabLC
+      read(IOS_DATA, *) VEElType
+      read(IOS_DATA, *) isDVESS
+      read(IOS_DATA, *) Adim(41)
       
       close(IOS_DATA)
       

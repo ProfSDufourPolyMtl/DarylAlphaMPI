@@ -2888,7 +2888,7 @@
 ! VERIFICATION
       if(.not. NI%INITIALIZED)then
          err = FAILURE()
-         message = 'Interpolant nodal non itialise.'
+         message = 'Interpolant nodal non initialise.'
          call WriteErrMessage(err, from, message)
          return
       endif         
@@ -3613,9 +3613,22 @@
 
 ! VARIABLE(S)
       integer                                   :: i
+      integer                                   :: j 
+      integer                                   :: k 
+      integer                                   :: l 
 
 ! CALCUL DE GradG
-      GradG(1:3,1:3,1:3,1:NI%nbPoint) = 0.0d0
+      do i = 1, 3
+         do j = 1, 3
+            do k = 1, 3
+               do l = 1, NI%nbPoint
+                  GradG(i,j,k,l) = 0.0d0 
+!                   call DZEROS(NI%nbPoint, GradG(i,j,k,l))
+               enddo
+            enddo 
+         enddo
+      enddo
+!       GradG(1:3,1:3,1:3,1:NI%nbPoint) = 0.0d0
 
       do i = 1, NI%nbPhi
       ! PREMIERE LIGNE
@@ -4375,9 +4388,22 @@
 
 ! VARIABLE(S)
       integer                                   :: i
+      integer                                   :: j 
+      integer                                   :: k 
+      integer                                   :: l 
 
 ! CALCUL DE GradG
-      GradG(1:3,1:3,1:3,1:NI%nbPoint) = 0.0d0
+      do i = 1, 3
+         do j = 1, 3
+            do k = 1, 3
+               do l = 1, NI%nbPoint
+                  GradG(i,j,k,l) = 0.0d0 
+!                   call DZEROS(NI%nbPoint, GradG(i,j,k,l))
+               enddo
+            enddo 
+         enddo
+      enddo
+!       GradG(1:3,1:3,1:3,1:NI%nbPoint) = 0.0d0
 
       do i = 1, NI%nbPhi
       ! PREMIERE LIGNE

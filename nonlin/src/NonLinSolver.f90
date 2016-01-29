@@ -196,7 +196,14 @@
 
       logical                                      :: FDVESUPG
       logical                                      :: FDVEDG 
+      logical                                      :: isDVESS 
       double precision                             :: DVESSParam
+      character(len=8)                             :: VEElType
+      character(len=16)                            :: ProjType 
+      logical                                      :: StabLC 
+      character(len=16)                            :: ProjTypeLC
+      double precision                             :: StabLCParam
+      logical                                      :: isConfLog
       
       logical                                      :: Heat
       character(len=8)                             :: HTElType
@@ -267,7 +274,7 @@
       integer                                      :: DGmaxIter
       
       integer                                      :: PrecDeg
-      double precision, dimension(40)              :: Adim
+      double precision, dimension(45)              :: Adim
       logical, dimension(25)                       :: OptVar
       
       integer                                      :: nbElTag
@@ -319,7 +326,8 @@
      &  FDViscoelForm, FDGravity, FDBoussinesq, FDBoussRefTemp, 
      &  FDCentrifugal, FDCoriolis, 
      &  FDCapForce, FDLorentz, FDExtForce,
-     &  FDVESUPG, FDVEDG, DVESSParam, Heat, HTElType, HTConvection,
+     &  FDVESUPG, FDVEDG, isDVESS, DVESSParam, VEElType,  
+     &  StabLC, StabLCParam, Heat, HTElType, HTConvection,
      &  HTViscDiss, HTJoule, HTExtForce, Transport, TRElType, 
      &  TRExtForce, TRMasse, TRSUPG, TRDG, TRDGSL, TRDGSLType, TReps, 
      &  TRFDIFFTOL, TRrecovery, TRnbFluid, Maxwell, EMElType, EMOhm,  
@@ -368,11 +376,15 @@
          return
       endif
 
+      isConfLog = .false.
+      if(FDViscoelForm=='LOG-CONFORMATION') isConfLog = .true.
+
       call ElementInitialize
      &  (
-     &  NLS%ED, Stokes, FDElType, FDViscoel, FDVEDG, Heat, HTElType, 
-     &  Transport, TRDG, TRnbFluid, TRElType, Maxwell, EMElType, 
-     &  EMMixed, Darcy, PMElType, err
+     &  NLS%ED, Stokes, FDElType, FDViscoel, FDVEDG, VEElType, 
+     &  isConfLog, Heat, HTElType, Transport, TRDG, TRnbFluid, 
+     &  TRElType, Maxwell, EMElType, EMMixed, Darcy, PMElType, 
+     &  err
      &  )
       if(err /= 0) stop
       
@@ -497,7 +509,8 @@
      &  Stokes, 
      &  FDConvection, FDViscoel, FDGravity, FDCentrifugal, FDCoriolis, 
      &  FDCapForce, FDLorentz, FDExtForce, FDBoussinesq, FDBoussRefTemp,  
-     &  FDVESUPG, FDVEDG, DVESSParam, FDViscoelModel,
+     &  FDVESUPG, FDVEDG, isDVESS, DVESSParam, FDViscoelModel,   
+     &  isConfLog, StabLC, StabLCParam,
      &  
      &  Heat, 
      &  HTConvection, HTViscDiss, HTJoule, HTExtForce, 
@@ -716,7 +729,8 @@
       nullify(NLS%t)
 
       call delMat(NLS%AMat,err)
-      call delMat(NLS%PMat,err)
+      call delMat(NLS%PMat,err)     
+      
       
 ! DONNEES ET BUFFER DE COMMUNICATION 
       nullify(NLS%SHARE_PART)
@@ -744,12 +758,22 @@
       integer, intent(out)                      :: err 
       
 ! VARIABLES
+      integer                                   :: i 
+      integer                                   :: j 
+      integer                                   :: k
+      integer                                   :: l 
       character(len=CST_BUFFLEN)                :: from
       character(len=CST_BUFFLEN)                :: message
+      integer                                   :: rank 
+      character(len=CST_BUFFLEN)                :: char1 
       
 ! INITIALISATION
       from = 'NLSAssembly'
       message = ''
+
+      
+! ACQUISITION DU RANG DU PROCESSUS ! debug
+      call MPI_Comm_Rank(MPI_COMM_WORLD,rank,err)
 
 ! CALCUL DE LA DERIVEE
       if(NLS%unsteady) call TimeSchemeDiff
@@ -775,7 +799,7 @@
      &  NLS%pkrylov, NLS%diff, NLS%buildMat, NLS%PERM, NLS%AMat, 
      &  NLS%PMat, NLS%dSOL, NLS%RHS, err
      &  )
-         
+
       err = OK()
       return
       end subroutine NLSAssembly
@@ -1224,10 +1248,9 @@
          maxNbIterTot = 1
       endif
 
-!       maxNbIterTot = NLS%maxPicard + NLS%maxNewton
       iterNbTot = 0
 
-      do while(SOC1 == GOON .and. iterNbTot < maxNbIterTot) ! ON EST RENDU LA
+      do while(SOC1 == GOON .and. iterNbTot < maxNbIterTot) 
 !======================================================================!
 !                          BOUCLE DE PICARD                            !
 !======================================================================!
@@ -1546,24 +1569,8 @@
             err = DIVERGENCE
             return
           endif
-
-!           ResNRMP = (NLS%DGResNRMP**P+ResNRMP**P)**(1.0D0/P)
-!           dSNRMP  = (NLS%DGdSNRMP**P+dSNRMP**P)**(1.0D0/P)
-                   
-!           if(dSNRMINF<NLS%DGdSNRMINF) dSNRMINF = NLS%DGdSNRMINF
-
-!           SOC = StatusOfConvergence
-!      &         (
-!      &         NLS, 0.0d0, NLS%DGdSNRMP, NLS%DGdSNRMINF, NLS%DGResNRMP, 
-!      &         0.0d0, iterNb, NLS%maxPicard
-! !      &         )  
-
-!           NLS%DGResNRMP   = 0.0d0
-!           NLS%DGdSNRMP    = 0.0d0
-!           NLS%DGdSNRMINF  = 0.0d0
-
-           
         endif
+
 ! ICI SOC1
 ! CALCUL DES ERREURS ABSOLUES ET RELATIVE
         dSNRMP   = 0.0d0 
@@ -2020,9 +2027,9 @@
       message = ''
 
 !     DEBUG
-!       call computeError(NLS%MP, NLS%DSEND_BUF, NLS%DRECV_BUF, 
-!      &               NLS%SOL(1)%DP, err)
-     
+      call computeError(NLS%MP, NLS%DSEND_BUF, NLS%DRECV_BUF, 
+     &               NLS%SOL(1)%DP, err)
+
       call WriteSolution
      &   (
      &   NLS%MP, trim(filename), NLS%maxTimeStep, NLS%timeStep, 
@@ -2235,14 +2242,10 @@
           enddo 
           SOLNRMP = SOLNRMP**(1/P)
 
-
           errRel = dSOLNRMP/SOLNRMP
         
-!           if(errRel < NLS%DGSolTol .and. ResNRMP < NLS%DGResTol)then
-!             GOON = .false.
-!           endif
-        
-          if(dSOLNRMP < NLS%DGSolTol .and. ResNRMP < NLS%DGResTol)then
+          if(dSOLNRMP < NLS%DGSolTol*(SOLNRMP  + 1.0d0) 
+     &                             .and. ResNRMP < NLS%DGResTol)then
             GOON = .false.
           endif
 
@@ -2271,7 +2274,7 @@
 
       SOC = StatusOfConvergence
      &         (
-     &         NLS, 0.0d0, dSOLNRMP, dSOLNRMINF, ResNRMP, 0.0d0,  
+     &         NLS, SOLNRMP, dSOLNRMP, dSOLNRMINF, ResNRMP, 0.0d0,  
      &         iterNb, NLS%DGMaxIter
      &         ) 
       
@@ -2482,6 +2485,6 @@
       end subroutine DGElRenumReSet
 !======================================================================!
 !                                                                      !
-!======================================================================!     
+!======================================================================!  
       end module NonLinSolverMod   
      

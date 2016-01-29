@@ -24,6 +24,7 @@
       use DerivativeRecoveryMod
       use TypeExtensionMod
       use ViscoelResiduMod
+      use MPI_LinearSolverMod
       use MPI
       
       implicit none 
@@ -109,7 +110,7 @@
       double precision, dimension(3,3)          :: Bk           = 0.0d0
             
 ! ADIMENSIONALISATION
-      double precision, dimension(40)           :: Adim         = 1.0d0
+      double precision, dimension(45)           :: Adim         = 1.0d0
       
 ! IMPRESSION      
       logical, dimension(25)                    :: OptVar       =.false. 
@@ -179,6 +180,7 @@
       logical                                      :: Boussinesq=.false.
       logical                                      ::ViscoElSUPG=.false.
       logical                                      :: ViscoelDG =.false.
+      logical                                      :: isConfLog =.false. 
       
 ! ESPACE DE TRAVAIL 
       type(FDResiduWorkspace)                      :: RW
@@ -237,13 +239,24 @@
       double precision, dimension(:,:,:), pointer :: Tij        =>NULL()
       double precision, dimension(:,:,:), pointer :: dTijdt     =>NULL()
       double precision, dimension(:,:,:), pointer :: d          =>NULL()
+      double precision, dimension(:,:,:), pointer :: TijHat     =>NULL() 
+      double precision, dimension(:), pointer     :: TijStar    =>NULL()
+      double precision, dimension(:,:,:), pointer :: Sij        =>NULL() 
+      double precision, dimension(:,:,:), pointer :: dSijdt     =>NULL()
 
 ! QUANTITES INTERPOLEES
       double precision, dimension(:,:,:),pointer  :: Tijk       =>NULL()
       double precision, dimension(:,:,:),pointer  :: dTijkdt    =>NULL()
       double precision, dimension(:,:,:,:),pointer:: GradTijk   =>NULL()
+      double precision, dimension(:), pointer     :: dStar      =>NULL()
       double precision, dimension(:,:,:),pointer  :: dk         =>NULL()
       double precision, dimension(:,:,:), pointer :: VEForcek   =>NULL()
+      double precision, dimension(:,:,:), pointer :: TijHatk    =>NULL()
+      double precision, dimension(:,:,:,:),pointer:: GradTijHatk=>NULL()
+      double precision, dimension(:,:,:),pointer  :: Sijk       =>NULL()
+      double precision, dimension(:,:,:),pointer  :: dSijkdt    =>NULL()
+      double precision, dimension(:,:,:,:),pointer:: GradSijk   =>NULL()
+
 
 
 ! VARIABLES ET PARAMETRES
@@ -259,10 +272,18 @@
       double precision,dimension(:,:,:),pointer    :: etak2D    =>NULL()
       double precision,dimension(:,:),pointer      :: lambdak   =>NULL()
       double precision,dimension(:,:,:),pointer    :: lambdak2D =>NULL()
+      double precision,dimension(:,:), pointer     ::lambdaCoeff=>NULL()
       double precision,dimension(:,:),pointer      :: epsk      =>NULL()
       double precision,dimension(:,:),pointer      :: valphak   =>NULL()
+      logical                                      :: isDVESS 
       double precision                             :: DVESSParam
       character(len=16)                            :: VEModel
+      logical                                      :: StabLC
+      double precision                             :: StabLCParam
+      type(Matrix)                                 :: P1Mat   
+      double precision, dimension(:), pointer      :: P1RHS     =>NULL() 
+      double precision, dimension(:), pointer      :: P1Sol     =>NULL()
+      logical                                      :: isBuildP1Mat
       
 ! TURBULENCE
       double precision,dimension(:),pointer        :: nuTurbk   =>NULL()
@@ -556,7 +577,7 @@
       integer, intent(in)                       :: PrecDeg
       integer, intent(out)                      :: ProjDim
       character(len=*), intent(in)              :: VEModel
-      logical, intent(in)                       :: Viscoel                   
+      logical, intent(in)                       :: Viscoel
       integer, intent(out)                      :: err
       
 ! VARIABLE
@@ -831,7 +852,8 @@
      &  (
      &  FD, SD, Convection, Viscoel, Gravity, Centrifugal, Coriolis,
      &  CapForce, Lorentz, ExtForce, Boussinesq, BRefTemp, VESUPG, VEDG,
-     &  DVESSParam, VEModel, err
+     &  isDVESS, DVESSParam, VEModel, isConfLog, StabLC, StabLCParam, 
+     &  err
      &  )
       implicit none 
 ! ARGUMENTS
@@ -849,13 +871,18 @@
       double precision, intent(in)                 :: BRefTemp
       logical, intent(in)                          :: VESUPG
       logical, intent(in)                          :: VEDG 
+      logical, intent(in)                          :: isDVESS 
       double precision, intent(in)                 :: DVESSParam
       character(len=*), intent(in)                 :: VEModel
+      logical, intent(in)                          :: isConfLog
+      logical, intent(in)                          :: StabLC
+      double precision, intent(in)                 :: StabLCParam
       integer, intent(out)                         :: err 
       
       
 ! VARIABLES
       integer                                      :: idum
+      integer                                      :: nbGeoNode
       integer                                      :: elNbFace
       character(len=CST_BUFFLEN)                   :: from 
       character(len=CST_BUFFLEN)                   :: message 
@@ -864,20 +891,24 @@
       from    = 'FluidDynInitialize'
       message = ''
 ! INITIALISATION
-      FD%Convection  = Convection
-      FD%Viscoel     = Viscoel
-      FD%Gravity     = Gravity
-      FD%Centrifugal = Centrifugal
-      FD%Coriolis    = Coriolis
-      FD%CapForce    = CapForce
-      FD%Lorentz     = Lorentz
-      FD%ExtForce    = ExtForce
-      FD%Boussinesq  = Boussinesq
-      FD%BRefTemp    = BRefTemp
-      FD%ViscoelSUPG = VESUPG
-      FD%ViscoelDG   = VEDG
-      FD%DVESSParam  = DVESSParam
-      FD%VEModel     = VEModel
+      FD%Convection    = Convection
+      FD%Viscoel       = Viscoel
+      FD%Gravity       = Gravity
+      FD%Centrifugal   = Centrifugal
+      FD%Coriolis      = Coriolis
+      FD%CapForce      = CapForce
+      FD%Lorentz       = Lorentz
+      FD%ExtForce      = ExtForce
+      FD%Boussinesq    = Boussinesq
+      FD%BRefTemp      = BRefTemp
+      FD%ViscoelSUPG   = VESUPG
+      FD%ViscoelDG     = VEDG
+      FD%isDVESS       = isDVESS 
+      FD%DVESSParam    = DVESSParam
+      FD%VEModel       = VEModel
+      FD%StabLC        = StabLC
+      FD%StabLCParam   = StabLCParam
+      FD%isConfLog     = isConfLog
 
 ! ESPACE DE TRAVAIL 
       call FDResiduInitialize(FD%RW,err)
@@ -929,6 +960,7 @@
       if(err==0) allocate(FD%GradPk(3,MAXQUAD), stat=err)
 
 ! VISCOELASTICITE 
+      nbGeoNode    = getMeshNbGeoNode(SD%MD, err)
 ! INTERPOLANT
       FD%nbPhiTij = 0
       if(getVarDOF(SD%ED,'T11', err)>0)then 
@@ -936,21 +968,36 @@
         call newNI(FD%TijNI, SD%Quad3D, SD%nbQuad3D, PhiType, err)
         call newNI(FD%TijNI2D, SD%Quad3D, SD%nbQuad2D, PhiType, err)
         FD%nbPhiTij = getNbNI(FD%TijNI)
+        if(err==0) 
+     &    call newMat(FD%P1Mat,nbGeonode,nbGeonode,1,'DCRS',err)
+        if(err==0) allocate(FD%P1RHS(6*nbGeonode), stat=err)
+        if(err==0) allocate(FD%P1Sol(nbGeonode), stat=err)
+        FD%isBuildP1Mat = .true.
       endif
 
 ! COEFFICIENTS 
       if(err==0) allocate(FD%Tij(3,3,MAXNBELDOF), stat=err)
       if(err==0) allocate(FD%dTijdt(3,3,MAXNBELDOF), stat=err)
       if(err==0) allocate(FD%d(3,3,MAXNBELDOF), stat=err)
+      if(err==0) allocate(FD%TijHat(3,3,MAXNBELDOF), stat=err)
+      if(err==0) allocate(FD%TijStar(6*nbGeonode), stat=err)
+      if(err==0) allocate(FD%Sij(3,3,MAXNBELDOF), stat=err) 
+      if(err==0) allocate(FD%dSijdt(3,3,MAXNBELDOF), stat=err)
 
 ! QUANTITES INTERPOLEES
       if(err==0) allocate(FD%Tijk(3,3,MAXQUAD), stat=err)
       if(err==0) allocate(FD%dTijkdt(3,3,MAXQUAD), stat=err)
       if(err==0) allocate(FD%GradTijk(3,3,3,MAXQUAD), stat=err)
+      if(err==0) allocate(FD%dStar(6*nbGeonode), stat=err)
       if(err==0) allocate(FD%dk(3,3,MAXQUAD), stat=err)
       if(err==0) allocate(FD%VEForcek(3,3,MAXQUAD), stat=err)
+      if(err==0) allocate(FD%Sijk(3,3,MAXQUAD), stat=err)
+      if(err==0) allocate(FD%dSijkdt(3,3,MAXQUAD), stat=err)
+      if(err==0) allocate(FD%GradSijk(3,3,3,MAXQUAD), stat=err)
       if(err==0) 
      &    allocate(FD%PhiTij2D(SD%elNbFace,MAXNBELDOF,MAXQUAD),stat=err)
+      if(err==0) allocate(FD%TijHatk(3,3,MAXQUAD), stat=err)
+      if(err==0) allocate(FD%GradTijHatk(3,3,3,MAXQUAD), stat=err)
 
 
 ! PROPRIETES PHYSIQUES    
@@ -968,6 +1015,7 @@
      &        allocate(FD%lambdak2D(SD%elNbFace,MAXQUAD,idum),stat=err)
       if(err==0) allocate(FD%epsk(MAXQUAD,idum), stat=err)
       if(err==0) allocate(FD%valphak(MAXQUAD,idum), stat=err)
+      if(err==0) allocate(FD%lambdaCoeff(MAXNBELDOF,idum), stat=err)
       
 ! TURBULENCE
       if(err==0) allocate(FD%nuTurbk(MAXQUAD), stat=err)
@@ -1058,20 +1106,34 @@
       if(getVarDOF(SD%ED, 'T11', err)>0)then
          call delNI(FD%TijNI, err)
          call delNI(FD%TijNI2D, err)
+         call delMat(FD%P1Mat,err)
+         deallocate(FD%P1RHS);     nullify(FD%P1RHS)
+         deallocate(FD%P1Sol);     nullify(FD%P1Sol)
       endif
 
 ! COEFFICIENTS
-      deallocate(FD%Tij);            nullify(FD%Tij)
-      deallocate(FD%dTijdt);         nullify(FD%dTijdt)
-      deallocate(FD%d);              nullify(FD%d)
+      deallocate(FD%Tij);          nullify(FD%Tij)
+      deallocate(FD%dTijdt);       nullify(FD%dTijdt)
+      deallocate(FD%d);            nullify(FD%d)
+      deallocate(FD%TijHat);       nullify(FD%TijHat)
+      deallocate(FD%TijStar);      nullify(FD%TijStar)
+      deallocate(FD%Sij);          nullify(FD%Sij)
+      deallocate(FD%dSijdt);       nullify(FD%dSijdt)
+
       
 ! QUANTITES INTERPOLEES
-      deallocate(FD%Tijk);           nullify(FD%Tijk)
-      deallocate(FD%dTijkdt);        nullify(FD%dTijkdt)
-      deallocate(FD%GradTijk);       nullify(FD%GradTijk)
-      deallocate(FD%dk);             nullify(FD%dk)
-      deallocate(FD%VEForcek);       nullify(FD%VEForcek)
-      deallocate(FD%PhiTij2D);       nullify(FD%PhiTij2D)
+      deallocate(FD%Tijk);         nullify(FD%Tijk)
+      deallocate(FD%dTijkdt);      nullify(FD%dTijkdt)
+      deallocate(FD%GradTijk);     nullify(FD%GradTijk)
+      deallocate(FD%dStar);        nullify(FD%dStar)
+      deallocate(FD%dk);           nullify(FD%dk)
+      deallocate(FD%VEForcek);     nullify(FD%VEForcek)
+      deallocate(FD%PhiTij2D);     nullify(FD%PhiTij2D)
+      deallocate(FD%TijHatk);      nullify(FD%TijHatk)
+      deallocate(FD%GradTijHatk);  nullify(FD%GradTijHatk)
+      deallocate(FD%Sijk);         nullify(FD%Sijk) 
+      deallocate(FD%dSijkdt);      nullify(FD%dSijkdt)
+      deallocate(FD%GradSijk);     nullify(FD%GradSijk)
 
 ! PROPRIETES PHYSIQUES
       deallocate(FD%muk);              nullify(FD%muk)
@@ -1085,6 +1147,7 @@
       deallocate(FD%lambdak2D);        nullify(FD%lambdak2D)
       deallocate(FD%epsk);             nullify(FD%epsk)
       deallocate(FD%valphak);          nullify(FD%valphak)
+      deallocate(FD%lambdaCoeff);      nullify(FD%lambdaCoeff)
       
 ! TURBULENCE
       deallocate(FD%nuTurbk);          nullify(FD%nuTurbk)
@@ -1716,7 +1779,8 @@
      &  Stokes, 
      &  FDConvection, FDViscoel, FDGravity, FDCentrifugal, FDCoriolis, 
      &  FDCapForce, FDLorentz, FDExtForce, FDBoussinesq, FDBoussRefTemp,
-     &  FDVESUPG, FDVEDG, DVESSParam, FDVEModel,
+     &  FDVESUPG, FDVEDG, isDVESS, DVESSParam, FDVEModel, isConfLog,
+     &  StabLC, StabLCParam,
      &  
      &  Heat, 
      &  HTConvection, HTViscDiss, HTJoule, HTExtForce, 
@@ -1757,8 +1821,12 @@
       double precision, intent(in)                 :: FDBoussRefTemp
       logical, intent(in)                          :: FDVESUPG
       logical, intent(in)                          :: FDVEDG 
+      logical, intent(in)                          :: isDVESS 
       double precision, intent(in)                 :: DVESSParam
       character(len=*), intent(in)                 :: FDVEModel
+      logical, intent(in)                          :: isConfLog
+      logical, intent(in)                          :: StabLC
+      double precision, intent(in)                 :: StabLCParam
       
       logical, intent(in)                          :: Heat
       logical, intent(in)                          :: HTConvection
@@ -1813,7 +1881,8 @@
      &  (
      &  MP%FD, MP%SD, FDConvection, FDViscoel, FDGravity, FDCentrifugal,  
      &  FDCoriolis, FDCapForce, FDLorentz, FDExtForce, FDBoussinesq, 
-     &  FDBoussRefTemp, FDVESUPG, FDVEDG, DVESSParam, FDVEModel, err
+     &  FDBoussRefTemp, FDVESUPG, FDVEDG, isDVESS, DVESSParam, 
+     &  FDVEModel, isConfLog, StabLC, StabLCParam, err
      &  )
       if(err /= 0) return
 
@@ -3745,6 +3814,7 @@
       integer, dimension(4), parameter        :: NodExclu  = (/4,3,1,2/)
       double precision                        :: ddum
       integer                                 :: ind
+      integer                                 :: nbGeonode
 
 ! PREPARATION DES DONNEES DE  POUR LES CALCULS SUR LE E-IEME ELEMENT
 
@@ -3761,6 +3831,9 @@
       call getElCoord(SD%ED,elCoord,err)
 
       ELDOF  = getVarNBELDOF(SD%ED,'',err)
+
+! INFORMATION SUR LE MAILLAGE
+      nbGeoNode = getMeshNbGeoNode(SD%MD, err)
         
 ! CALCULE DE LA TAILLE DE L'ELEMENT E
       call elDimension(SD%ED, SD%elVert, SD%elDim, err)
@@ -4111,8 +4184,46 @@
 ! INTERPOLATION DE Tij EN TOUT POINT DE GAUSS
         call TensInterpNI(FD%TijNI, FD%Tij, FD%Tijk, err)
 
-! INTERPOLATION DU GRADIENT DE Tij EN TOUT POINT DE GAUSS
+! ! INTERPOLATION DU GRADIENT DE Tij EN TOUT POINT DE GAUSS
         call TensInterpBkNIGrad(FD%TijNI, FD%Tij, FD%GradTijk, err)
+
+! TijHat
+        if(FD%StabLC)then 
+          do i = 1, elNbVert
+! POUR T11Hat 
+            idum = SD%elVertInd(i)
+            FD%TijHat(1,1,i) = FD%TijStar(idum)
+
+! POUR T12Hat
+            idum = nbGeonode + SD%elVertInd(i)
+            FD%TijHat(1,2,i) = FD%TijStar(idum)
+            FD%TijHat(2,1,i) = FD%TijHat(1,2,i)
+
+! POUR T13Hat 
+            idum = 2*nbGeonode + SD%elVertInd(i)
+            FD%TijHat(1,3,i) = FD%TijStar(idum)
+            FD%TijHat(3,1,i) = FD%TijHat(1,3,i)
+
+! POUR T22Hat 
+            idum = 3*nbGeonode + SD%elVertInd(i)
+            FD%TijHat(2,2,i) = FD%TijStar(idum)
+
+! POUR T23Hat 
+            idum = 4*nbGeoNode + SD%elVertInd(i)
+            FD%TijHat(2,3,i) = FD%TijStar(idum)
+            FD%TijHat(3,2,i) = FD%TijHat(2,3,i)
+
+! POUR T33Hat 
+            idum = 5*nbGeoNode + SD%elVertInd(i)
+            FD%TijHat(3,3,i) = FD%TijStar(idum)
+
+
+          enddo 
+
+! INTERPOLATION DE TijHat EN TOUT POINT DE GAUSS
+          call TensInterpNI(SD%P1NI, FD%TijHat, FD%TijHatk, err)
+
+        endif
 
 ! CAS TRANSITOIRE
         if(SD%unsteady)then
@@ -4403,20 +4514,44 @@
       endif  
 
       if(SD%Stokes .and. FD%Viscoel)then
-
 ! PROJECTION DU TENSEUR DU TAUX DE DEFORMATION
+        do i = 1, elNbVert
+! POUR COMPOSANTE (1,1)
+          idum = SD%elVertInd(i)
+          FD%d(1,1,i) = FD%dStar(idum)
+! POUR COMPOSANTE (1,2)
+          idum = nbGeonode + SD%elVertInd(i)
+          FD%d(1,2,i) = FD%dStar(idum)
+          FD%d(2,1,i) = FD%d(1,2,i)
+! POUR COMPOSANTE (1,3) 
+          idum = 2*nbGeonode + SD%elVertInd(i)
+          FD%d(1,3,i) = FD%dStar(idum)
+          FD%d(3,1,i) = FD%d(1,3,i)
+! POUR COMPOSANTE (2,2) 
+          idum = 3*nbGeonode + SD%elVertInd(i)
+          FD%d(2,2,i) = FD%dStar(idum)
+! POUR COMPOSANTE (2,3) 
+          idum = 4*nbGeoNode + SD%elVertInd(i)
+          FD%d(2,3,i) = FD%dStar(idum)
+          FD%d(3,2,i) = FD%d(2,3,i)
+! POUR COMPOSANTE (3,3) 
+          idum = 5*nbGeoNode + SD%elVertInd(i)
+          FD%d(3,3,i) = FD%dStar(idum)
+        enddo 
+! INTERPOLATION DE TijHat EN TOUT POINT DE GAUSS
+        call TensInterpNI(SD%P1NI, FD%d, FD%dk, err)
         do i = 1, 3
           do j = 1, 3
             do k = 1, SD%nbQuad3D
-              FD%dk(i,j,k) = FD%GammaUk(i,j,k)
               FD%VEForcek(i,j,k) = 2.0d0*FD%etak(k,1)*FD%GammaUk(i,j,k)
             enddo
-            call L2Projection
-     &         (
-     &          SD%elMat, SD%elRHS, FD%d(i,j,1:FD%nbPhiTij),
-     &          SD%nbQuad3D, SD%weight3D, FD%TijNI, 
-     &          FD%dk(i,j,1:SD%nbQuad3D), FD%nbPhiTij, FD%PhiTij, err
-     &         )      
+            if(FD%StabLC)then
+              do k = 1, SD%nbQuad3D
+                FD%VEForcek(i,j,k) = FD%VEForcek(i,j,k) + 
+     &                                 FD%StabLCParam*FD%TijHatk(i,j,k)
+              enddo
+            endif
+
           enddo
         enddo
 
@@ -4486,7 +4621,11 @@
       logical                                      :: ldum
       integer                                      :: idum 
       integer                                      :: i
+      integer                                      :: j
       integer                                      :: k 
+      integer                                      :: l
+      double precision, dimension(5)               :: maxC 
+      double precision, dimension(5)               :: maxL  
       
 ! REMISE A ZERO DE LA MATRICE ET DU MEMBRE DE DROITE ELEMENTAIRE  
       ELDOF = getVarNBELDOF(SD%ED,'',err)
@@ -4512,9 +4651,9 @@
      &   FD%alphak(:,1), FD%Tijk, FD%GradTijk, FD%dk, FD%ExtForce,
      &   FD%ExtForcek, FD%DExtForcek, FD%gravity, FD%Gravityk, 
      &   FD%centrifugal, FD%CapForce, FD%CapForcek, idum, FD%coriolis,
-     &   FD%lorentz, FD%Viscoel, SD%Adim, FD%DVESSParam, SD%nbQuad3D, 
-     &   SD%Quad3DK, SD%Weight3D, SD%absJac3D, SD%elDim, buildmat, diff,  
-     &   SD%elMat, SD%elRHS, err
+     &   FD%lorentz, FD%Viscoel, FD%isDVESS, SD%Adim, FD%DVESSParam, 
+     &   SD%nbQuad3D, SD%Quad3DK, SD%Weight3D, SD%absJac3D, SD%elDim,  
+     &   buildmat, diff, SD%elMat, SD%elRHS, err
      &   )
 
         if(FD%ViscoEl .and. .not. FD%ViscoelDG)then 
@@ -4529,7 +4668,7 @@
      &    FD%epsk(:,1), FD%valphak(:,1), SD%nbQuad3D, SD%Weight3D, 
      &    SD%absJac3D, SD%elDim, SD%elNbFace, SD%FaceNormal, 
      &    SD%nbQuad2D, SD%Weight2D, SD%FaceJac2D, buildmat, diff, 
-     &    SD%elMat, SD%elRHS, FD%VEModel, err
+     &    SD%elMat, SD%elRHS, FD%VEModel, FD%StabLC, FD%StabLCParam, err
      &   )
         endif
 
@@ -4655,6 +4794,7 @@
       integer                                   :: k            = 0
       integer                                   :: numi         = 0
       integer                                   :: numj         = 0
+      integer                                   :: nbGeonode    = 0 
 
 ! POUR LA CONDENSATION STATIQUE
       integer                                   :: AELDOF
@@ -4712,6 +4852,56 @@
       MP%SD%ACLoss = 0.0d0
 
       ISO = getPseudoConcISO()
+
+! STABILISATION         
+      if(MP%FD%isDVESS)then
+
+        if(MP%FD%isBuildP1Mat)then
+          call BuildProjectionGlbP1Mat
+     &           (
+     &            MP%SD, MP%SD%MD, MP%SD%ED, MP%FD%P1Mat, err
+     &           )
+          MP%FD%isBuildP1Mat = .false.
+        endif 
+        call GammaUProjectionGlbP1
+     &           (
+     &            MP%SD, MP%SD%MD, MP%SD%ED, MP%FD, SOL, 
+     &            MP%FD%dStar, MP%FD%P1Mat, MP%FD%P1RHS, 
+     &            MP%FD%P1Sol, err
+     &           )
+
+!         nbGeoNode = getMeshNbGeoNode(MP%SD%MD,err)
+!         do k = 1, 6
+!           i = 1 + (k-1)*nbGeonode
+!           j = k*nbGeonode
+!           MP%FD%dStar(i:j) = MP%FD%P1Sol(i:j)
+!         enddo 
+
+      endif
+
+      if(MP%FD%StabLC)then 
+        if(MP%FD%isBuildP1Mat)then
+          call BuildProjectionGlbP1Mat
+     &           (
+     &            MP%SD, MP%SD%MD, MP%SD%ED, MP%FD%P1Mat, err
+     &           )
+              MP%FD%isBuildP1Mat = .false.
+        endif 
+        call TijProjectionGlbP1
+     &           (
+     &            MP%SD, MP%SD%MD, MP%SD%ED, MP%FD, SOL, 
+     &            MP%FD%P1Mat, MP%FD%P1RHS, MP%FD%P1Sol, 
+     &            MP%FD%TijStar, err
+     &           )
+
+! ON REMPLIT TijStar
+!         nbGeoNode = getMeshNbGeoNode(MP%SD%MD,err)
+!         do k = 1, 6
+!           i = 1 + (k-1)*nbGeonode
+!           j = k*nbGeonode
+!           MP%FD%TijStar(i:j) = MP%FD%P1Sol(i:j)
+!         enddo 
+      endif
 
 ! ASSEMBLAGE
       do e = 1, nbElement
@@ -7170,6 +7360,7 @@ CONTRAITES DE COURRANTS
       integer                                 :: flag 
       integer                                 :: elTag
       integer                                 :: nbInflowTag
+      integer                                 :: nbGeonode
       integer, dimension(16)                  :: inflowTag
       integer, dimension(6,4)                 :: FaceNod 
       integer, dimension(4), parameter        :: NodExclu  = (/4,3,1,2/)
@@ -7204,6 +7395,9 @@ CONTRAITES DE COURRANTS
       FD => MP%FD 
       TR => MP%TR
       PM => MP%PM
+
+! INFORMATION SUR LE MAILLAGE
+      nbGeoNode = getMeshNbGeoNode(SD%MD, err)
 
 ! ON CONSTRUIT LA TABLE DE CORRESPONDANCE ENTRE LES FACES ET NOEUDS
       FaceNod(1:6,1) = (/1,2,3,5,6,7/)
@@ -7774,289 +7968,771 @@ CONTRAITES DE COURRANTS
 !----------------------------------------------------------------------!
 !               VISCOELASTICITE
         if(getVarDOF(SD%ED,'T11',err)>0 .and. FD%ViscoelDG)then
+
+          if(FD%isConfLog)then
 ! LES COEFFICIENTS 
-          i = 1
-          j = FD%nbPhiTij
-          call getElVarCoef(
+            i = 1
+            j = FD%nbPhiTij
+            call getElVarCoef(
+     &                     SD%ED, 'S11', SD%elNumbr, SOL,
+     &                     FD%Sij(1,1,i:j), err
+     &                       )
+
+            call getElVarCoef(
+     &                     SD%ED, 'S12',  SD%elNumbr, SOL,
+     &                     FD%Sij(1,2,i:j),err
+     &                       )
+
+            call getElVarCoef(
+     &                     SD%ED, 'S13', SD%elNumbr, SOL,
+     &                     FD%Sij(1,3,i:j),err
+     &                       )
+
+            call getElVarCoef(
+     &                     SD%ED, 'S22', SD%elNumbr, SOL, 
+     &                     FD%Sij(2,2,i:j),err
+     &                       )
+
+            call getElVarCoef(
+     &                     SD%ED, 'S23', SD%elNumbr, SOL, 
+     &                     FD%Sij(2,3,i:j),err
+     &                       )
+
+            call getElVarCoef(
+     &                     SD%ED, 'S33', SD%elNumbr, SOL,
+     &                     FD%Sij(3,3,i:j),err
+     &                       )
+
+! PAR SYMETRIE
+            FD%Sij(2,1,i:j) = FD%Sij(1,2,i:j)
+            FD%Sij(3,1,i:j) = FD%Sij(1,3,i:j)
+            FD%Sij(3,2,i:j) = FD%Sij(2,3,i:j)
+
+! TRANSFORMATION DES INTERPOLANTS
+            call evalBkNIGrad(FD%TijNI, SD%Bk, err)
+            call getNI(FD%TijNI, FD%PhiTij, err)
+            call getBkNIGrad(FD%TijNI, FD%BkGradPhiTij, err)
+
+! INTERPOLATION DE Sij EN TOUT POINT DE GAUSS
+            call TensInterpNI(FD%TijNI, FD%Sij, FD%Sijk, err)
+
+! INTERPOLATION DU GRADIENT DE Sij EN TOUT POINT DE GAUSS
+            call TensInterpBkNIGrad(FD%TijNI, FD%Sij, FD%GradSijk, err)
+
+! CAS TRANSITOIRE
+            if(SD%unsteady)then
+              i = 1
+              j = FD%nbPhiTij
+              call getElVarCoef(
+     &                      SD%ED, 'S11', SD%elNumbr, dSOLdt,
+     &                      FD%dSijdt(1,1,i:j), err
+     &                         )
+         
+              call getElVarCoef(
+     &                      SD%ED, 'S12', SD%elNumbr, dSOLdt,
+     &                      FD%dSijdt(1,2,i:j),err
+     &                         )
+         
+              call getElVarCoef(
+     &                      SD%ED, 'S13', SD%elNumbr, dSOLdt,
+     &                      FD%dSijdt(1,3,i:j),err
+     &                         )
+
+              call getElVarCoef(
+     &                      SD%ED, 'S22', SD%elNumbr, dSOLdt, 
+     &                      FD%dSijdt(2,2,i:j),err
+     &                         )
+
+              call getElVarCoef(
+     &                      SD%ED, 'S23', SD%elNumbr, dSOLdt, 
+     &                      FD%dSijdt(2,3,i:j),err
+     &                         )
+
+              call getElVarCoef(
+     &                      SD%ED, 'S33', SD%elNumbr, dSOLdt,
+     &                      FD%dSijdt(3,3,i:j),err
+     &                         )
+
+! PAR SYMETRIE
+              FD%dSijdt(2,1,i:j) = FD%dSijdt(1,2,i:j)
+              FD%dSijdt(3,1,i:j) = FD%dSijdt(1,3,i:j)
+              FD%dSijdt(3,2,i:j) = FD%dSijdt(2,3,i:j)
+
+! INTERPOLATION DE LA DERIVEE 
+              call TensInterpNI(FD%TijNI, FD%dSijdt, FD%dSijkdt, err)
+            endif
+
+! ON CHERCHE LES INDICES DES NOEUDS DES ELEMENTS PARTAGEANT UNE FACE 
+! CORRESPONDANTES AU NOEUD DE L'ELEMENT COURANT
+            do i = 1, 3
+              do j = i, 3
+                var = 'S11' 
+                if(i==1 .and. j==2) var = 'S12'
+                if(i==1 .and. j==3) var = 'S13'
+                if(i==2 .and. j==2) var = 'S22'
+                if(i==2 .and. j==3) var = 'S23'
+                if(i==3 .and. j==3) var = 'S33'
+              
+                do k = 1, SD%elNbFace
+                  call DZEROS
+     &                 (
+     &                FD%nbPhiTij,SD%FaceDDLNeighb(i,j,1:FD%nbPhiTij,k)
+     &                 )
+                enddo
+
+                call getMeshFluxTable
+     &               (
+     &           SD%MD, var, e, SD%elNbFace, FD%nbPhiTij,  
+     &           SD%FaceIW(1:FD%nbPhiTij,1:SD%elNbFace), err
+     &               )
+
+                do n = 1, SD%elNbFace 
+                  flag = 0
+                  do k = 1, SD%nbFaceNod 
+                    idum = FaceNod(k,n)
+
+                    if(SD%BndFace(n))then
+                      call Dirichlet
+     &                     (
+     &                  var, TagFace(e,n), SD%FaceElCoord(n,1:3,k), 
+     &                  time, flag, val
+     &                     )
+
+                      if(flag/=0)then
+                        SD%FaceDDLNeighb(i,j,idum,n) = val 
+                        SD%FaceIW(50,idum) = flag
+                      endif
+                    endif
+
+                    if(flag ==0)then 
+                      ind = SD%FaceIW(idum,n)
+                      if(ind>0)then
+                        SD%FaceDDLNeighb(i,j,idum,n) = SOL(ind)
+                      elseif(ind<0)then
+                        ind = abs(ind)
+                        SD%FaceDDLNeighb(i,j,idum,n) = ShareDDL(ind) 
+                      else
+                        err = INVALID_ARG_ERR()
+                        call WriteErrMessage(err,  'DGElSolveur')
+                        return 
+                      endif
+                    endif
+                  
+                  enddo
+
+                  if(i==1 .and. j==1)then
+! EVALUATION DE W SUR LES POINTS DE GAUSS DE LA FACE
+                    call evalNI
+     &                   (
+     &                  FD%TijNI2D, SD%FaceQuad2D(n,1:3,1:SD%nbQuad2D), 
+     &                  SD%nbQuad2D, err
+     &                   )
+                    call getNI(FD%TijNI2D, Phi2D, err)
+                    do l = 1, FD%nbPhiTij 
+                      do k = 1, SD%nbQuad2D
+                        FD%phiTij2D(n,l,k) = Phi2D(l,k)
+                      enddo 
+                    enddo
+                  endif
+
+                enddo 
+              enddo
+            enddo
+
+! PROPRIETE PHYSIQUE
+! RECUPERATION DU TAG DE L'ELEMENT COURANT
+            ElTag = getMeshElTag(SD%MD,e,err)
+            
+            do i = 1, SD%nbFluid       
+              call ElasticViscosity
+     &             (
+     &            SD%PD, SD%nbQuad3D, i, ElTag, FD%etak(:,i),err
+     &             )
+              call TimeRelaxation
+     &             (
+     &            SD%PD, SD%nbQuad3D, i, ElTag, FD%lambdak(:,i),err
+     &             )
+              call PTTCoefficient
+     &             (
+     &            SD%PD, SD%nbQuad3D, i, ElTag, FD%epsk(:,i),err
+     &             )
+              call GiesekusCoefficient
+     &             (
+     &            SD%PD, SD%nbQuad3D, i, ElTag, FD%valphak(:,i),err
+     &             )
+
+              call TimeRelaxation
+     &             (
+     &            SD%PD, FD%nbPhiTij, i, ElTag, FD%lambdaCoeff(:,i),err
+     &             )
+
+! SUR LES FACES 
+              do j = 1, SD%elNbFace
+                call ElasticViscosity
+     &               (
+     &              SD%PD, SD%nbQuad2D, i, ElTag, FD%etak2D(j,:,i), 
+     &              err
+     &               )
+                call TimeRelaxation
+     &               (
+     &              SD%PD, SD%nbQuad2D, i, ElTag, FD%lambdak2D(j,:,i), 
+     &              err
+     &               )
+              enddo
+
+            enddo  
+ 
+! PRISE EN COMPTE DE LA PSEUDO CONCENTRATION
+            if(SD%nbFluid > 1)then
+              idum = SD%nbFluid - 1
+              do i = 1, MAX(SD%nbFluid - 1,1)
+                var = 'F1'
+                if(i == 2) var = 'F2'
+
+                call getElVarCoef
+     &               (
+     &              SD%ED,var,SD%elNumbr,TR%SOLSTAR,TR%Fhat(:,i),err
+     &               )
+                call InterpNI(TR%FNI,TR%FHat(:,i),TR%FHatk(:,i),err)
+
+              enddo 
+              call PseudoConcMerge(SD%nbQuad3D, TR%FHatk, idum, FD%etak) 
+              call PseudoConcMerge
+     &             (
+     &              SD%nbQuad3D, TR%FHatk, idum, FD%lambdak
+     &             ) 
+              call PseudoConcMerge(SD%nbQuad3D, TR%FHatk, idum, FD%epsk) 
+              call PseudoConcMerge
+     &             (
+     &            SD%nbQuad3D, TR%FHatk, idum, FD%valphak
+     &             )
+
+              call PseudoConcMerge
+     &             (
+     &              FD%nbPhiTij, TR%FHat, idum, FD%lambdaCoeff
+     &             ) 
+
+              do i = 1, SD%elNbFace 
+                call evalNI
+     &               (
+     &              TR%FNI2D, TR%phiF2D(i,1:TR%nbPhiF,1:SD%nbQuad2D), 
+     &              SD%nbQuad2D, err
+     &               ) 
+
+                do j = 1, SD%nbFluid 
+                  call InterpNI
+     &                 (
+     &                TR%FNI2D, TR%FHat(:,j), TR%FHatk(:,j), err
+     &                 )
+                enddo
+
+                call PseudoConcMerge
+     &               (
+     &              SD%nbQuad2D, TR%FHatk, idum, FD%etak2D(i,:,:)
+     &               )
+                call PseudoConcMerge
+     &               (
+     &              SD%nbQuad2D, TR%FHatk, idum, FD%lambdak2D(i,:,:)
+     &               )
+
+              enddo
+
+            endif
+
+! PROJECTION DU TENSEUR DU RHS DE LA CONFORMATION EN LOG
+            call computeLogFormRHS
+     &           (
+     &            FD%Sijk, FD%VEForcek, FD%GradUk, FD%lambdak(:,1),  
+     &            FD%epsk(:,1), FD%valphak(:,1), FD%VEModel, 
+     &            SD%nbQuad3D, SD%Adim(33), err           
+     &           )
+
+            do i = 1, 3
+              do j = 1, 3
+                call L2Projection
+     &               (
+     &              SD%elMat, SD%elRHS, FD%d(i,j,1:FD%nbPhiTij),
+     &              SD%nbQuad3D, SD%weight3D, FD%TijNI, 
+     &              FD%VEForcek(i,j,1:SD%nbQuad3D), FD%nbPhiTij, 
+     &              FD%PhiTij, err
+     &               )      
+              enddo
+            enddo
+
+! ASSEMBLAGE 
+!   INITIALISATION 
+            do j = 1, 6*FD%nbPhiTij
+              call DZEROS(6*FD%nbPhiTij, SD%elMat(1:6*FD%nbPhiTij,j))
+            enddo
+            call DZEROS(6*FD%nbPhiTij, SD%elRHS)
+
+            call ViscoelasticConfLog
+     &           (
+     &        FD%VRW, SD%ED, FD%Sij, FD%dSijdt, SD%FaceDDLNeighb, 
+     &        FD%PhiTij, FD%PhiTij2D, SD%inflowFace, FD%BkGradPhiTij, 
+     &        FD%nbPhiTij, FD%Sijk, FD%dSijkdt, FD%GradSijk, FD%PhiU, 
+     &        FD%BkGradPhiU, FD%nbPhiU, FD%Uk, FD%GradUk, FD%FaceUk, 
+     &        FD%UNI, SD%unsteady, SOLCj, time, FD%VEForcek, 
+     &        FD%ViscoElSUPG, FD%ViscoElDG, SD%Adim, FD%lambdak(:,1), 
+     &        FD%lambdak2D(:,:,1), FD%etak(:,1), FD%epsk(:,1),  
+     &        FD%valphak(:,1), SD%nbQuad3D, SD%Weight3D, SD%absJac3D, 
+     &        SD%elDim, SD%elNbFace, SD%FaceNormal, SD%nbQuad2D, 
+     &        SD%Weight2D, SD%FaceJac2D, .true., .false., SD%elMat, 
+     &        SD%elRHS, err
+     &          )
+
+! ASTUCE POUR TENIR COMPTE DES DDLS AVEC LE TEMPS DE RELAXATION DE 0
+! EX. : SI LAMBDA DE T_ij POUR LE DDL 2 = 0 (RAPPEL: IL Y A UN TENSEUR
+! PAR DDL), ALORS ON MET DES ZEROS SUR LES LIGNES 2, 2+nbPhiTij, 
+! 2+2*nbPhiTij, ...  SAUF SUR LA DIAGONALE, ON MET 1. ON CONSIDERE QUE 
+! LA LIGNE CORRESPONDANTE DU RHS EST 0. COMME CA, S_ij = 0 => T_ij = 0
+
+            do i = 1, FD%nbPhiTij
+              if(FD%lambdaCoeff(i,1)==0.0d0)then
+                do k = 1, 6
+                  j = i + (k-1)*FD%nbPhiTij
+                  call DZEROS(6*FD%nbPhiTij,SD%elMAT(j,1:6*FD%nbPhiTij))
+                  SD%elMat(j,j) = 1.0d0 
+                  SD%elRHS(j)   = 0.0d0 
+                enddo
+              endif 
+            enddo
+
+! RESOLUTION 
+            call DGSolveMat
+     &           (
+     &          SD%FaceDW(1,1:6*FD%nbPhiTij), 
+     &          SD%FaceDW(2,1:6*FD%nbPhiTij), 
+     &          SD%elMAT(1:6*FD%nbPhiTij,1:6*FD%nbPhiTij), 
+     &          SD%elRHS(1:6*FD%nbPhiTij), 
+     &          SD%FaceDW(3,1:6*FD%nbPhiTij), 
+     &          SD%FaceDW(4,1:6*FD%nbPhiTij),
+     &          SD%FaceDW(5,1:6*FD%nbPhiTij), 6*FD%nbPhiTij, 10, 
+     &          1.0d-8, err
+     &           )
+
+! APPLICATION DE LA CORRECTION
+! T11
+            i = 1
+            j = FD%nbPhiTij
+            SD%FaceDW(1,i:j) =FD%Sij(1,1,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
+! T12
+            i = FD%nbPhiTij+1
+            j = 2*FD%nbPhiTij
+            SD%FaceDW(1,i:j) =FD%Sij(1,2,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
+! T13 
+            i = 2*FD%nbPhiTij+1
+            j = 3*FD%nbPhiTij
+            SD%FaceDW(1,i:j) =FD%Sij(1,3,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
+! T22
+            i = 3*FD%nbPhiTij+1
+            j = 4*FD%nbPhiTij
+            SD%FaceDW(1,i:j) =FD%Sij(2,2,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
+! T23
+            i = 4*FD%nbPhiTij+1
+            j = 5*FD%nbPhiTij
+            SD%FaceDW(1,i:j) =FD%Sij(2,3,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
+! T33
+            i = 5*FD%nbPhiTij+1
+            j = 6*FD%nbPhiTij
+            SD%FaceDW(1,i:j) =FD%Sij(3,3,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
+
+! POST-PROCESSING
+! CALCUL DE LA NORME DU RESIDU
+            ddum = DNRM2(6*FD%nbPhiTij,SD%elRHS(1:6*FD%nbPhiTij),1)
+            ResNRMP = sqrt(ResNRMP**2.0d0+ddum**2.0d0)  
+
+! ACTUALISE LA SOLUTION
+! T11 
+            i = 1
+            j = FD%nbPhiTij
+            FD%Sij(1,1,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
+! T12
+            i = FD%nbPhiTij+1
+            j = 2*FD%nbPhiTij
+            FD%Sij(1,2,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
+! T13
+            i = 2*FD%nbPhiTij+1
+            j = 3*FD%nbPhiTij
+            FD%Sij(1,3,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
+! T22
+            i = 3*FD%nbPhiTij+1
+            j = 4*FD%nbPhiTij
+            FD%Sij(2,2,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
+! T23
+            i = 4*FD%nbPhiTij+1
+            j = 5*FD%nbPhiTij
+            FD%Sij(2,3,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
+! T33
+            i = 5*FD%nbPhiTij+1
+            j = 6*FD%nbPhiTij
+            FD%Sij(3,3,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
+            
+!   CALCUL DES NORMES
+            dSOLNRMP = 
+     &           sqrt(dSOLNRMP**P +
+     &           DNRM2(6*FD%nbPhiTij,SD%FaceDW(3,1:6*FD%nbPhiTij),1)**P) 
+            SOLNRMP = 
+     &           sqrt(SOLNRMP**P +
+     &           DNRM2(6*FD%nbPhiTij,SD%FaceDW(1,1:6*FD%nbPhiTij),1)**P)
+            ddum = DNRMINF(6*FD%nbPhiTij, SD%FaceDW(3,1:6*FD%nbPhiTij))
+            if(ddum>dSOLNRMINF) dSOLNRMINF = ddum
+
+! CALCUL DE Tij
+            call computeElSij2Tij( SD, FD, SD%Adim(33), err )
+
+!   ON INSERE DANS SOL
+            do i = 1, 3
+              do j = i, 3
+                var = 'S11' 
+                if(i==1 .and. j==2) var = 'S12'
+                if(i==1 .and. j==3) var = 'S13'
+                if(i==2 .and. j==2) var = 'S22'
+                if(i==2 .and. j==3) var = 'S23'
+                if(i==3 .and. j==3) var = 'S33'
+
+                call putElVarCoef
+     &               (
+     &            SD%ED, var, SD%elNumbr, SOL, 
+     &            FD%Sij(i,j,1:FD%nbPhiTij), err
+     &               ) 
+                var = 'T11' 
+                if(i==1 .and. j==2) var = 'T12'
+                if(i==1 .and. j==3) var = 'T13'
+                if(i==2 .and. j==2) var = 'T22'
+                if(i==2 .and. j==3) var = 'T23'
+                if(i==3 .and. j==3) var = 'T33'
+
+                call putElVarCoef
+     &               (
+     &            SD%ED, var, SD%elNumbr, SOL, 
+     &            FD%Tij(i,j,1:FD%nbPhiTij), err
+     &               ) 
+              enddo
+            enddo
+
+          else
+
+! LES COEFFICIENTS 
+            i = 1
+            j = FD%nbPhiTij
+            call getElVarCoef(
      &                     SD%ED, 'T11', SD%elNumbr, SOL,
      &                     FD%Tij(1,1,i:j), err
      &                    )
          
-          call getElVarCoef(
+            call getElVarCoef(
      &                     SD%ED, 'T12',  SD%elNumbr, SOL,
      &                     FD%Tij(1,2,i:j),err
      &                    )
          
-          call getElVarCoef(
+            call getElVarCoef(
      &                     SD%ED, 'T13', SD%elNumbr, SOL,
      &                     FD%Tij(1,3,i:j),err
      &                    )
 
-          call getElVarCoef(
+            call getElVarCoef(
      &                     SD%ED, 'T22', SD%elNumbr, SOL, 
      &                     FD%Tij(2,2,i:j),err
      &                    )
 
-          call getElVarCoef(
+            call getElVarCoef(
      &                     SD%ED, 'T23', SD%elNumbr, SOL, 
      &                     FD%Tij(2,3,i:j),err
      &                    )
 
-          call getElVarCoef(
+            call getElVarCoef(
      &                     SD%ED, 'T33', SD%elNumbr, SOL,
      &                     FD%Tij(3,3,i:j),err
      &                    )
 
 ! PAR SYMETRIE
-          FD%Tij(2,1,i:j) = FD%Tij(1,2,i:j)
-          FD%Tij(3,1,i:j) = FD%Tij(1,3,i:j)
-          FD%Tij(3,2,i:j) = FD%Tij(2,3,i:j)
+            FD%Tij(2,1,i:j) = FD%Tij(1,2,i:j)
+            FD%Tij(3,1,i:j) = FD%Tij(1,3,i:j)
+            FD%Tij(3,2,i:j) = FD%Tij(2,3,i:j)
 
 ! TRANSFORMATION DES INTERPOLANTS
-          call evalBkNIGrad(FD%TijNI, SD%Bk, err)
-          call getNI(FD%TijNI, FD%PhiTij, err)
-          call getBkNIGrad(FD%TijNI, FD%BkGradPhiTij, err)
+            call evalBkNIGrad(FD%TijNI, SD%Bk, err)
+            call getNI(FD%TijNI, FD%PhiTij, err)
+            call getBkNIGrad(FD%TijNI, FD%BkGradPhiTij, err)
 
 ! INTERPOLATION DE Tij EN TOUT POINT DE GAUSS
-          call TensInterpNI(FD%TijNI, FD%Tij, FD%Tijk, err)
+            call TensInterpNI(FD%TijNI, FD%Tij, FD%Tijk, err)
 
 ! INTERPOLATION DU GRADIENT DE Tij EN TOUT POINT DE GAUSS
-          call TensInterpBkNIGrad(FD%TijNI, FD%Tij, FD%GradTijk, err)
+            call TensInterpBkNIGrad(FD%TijNI, FD%Tij, FD%GradTijk, err)
 
 ! CAS TRANSITOIRE
-          if(SD%unsteady)then
-            i = 1
-            j = FD%nbPhiTij
-            call getElVarCoef(
+            if(SD%unsteady)then
+              i = 1
+              j = FD%nbPhiTij
+              call getElVarCoef(
      &                      SD%ED, 'T11', SD%elNumbr, dSOLdt,
      &                      FD%dTijdt(1,1,i:j), err
      &                     )
          
-            call getElVarCoef(
+              call getElVarCoef(
      &                      SD%ED, 'T12', SD%elNumbr, dSOLdt,
      &                      FD%dTijdt(1,2,i:j),err
      &                     )
          
-            call getElVarCoef(
+              call getElVarCoef(
      &                      SD%ED, 'T13', SD%elNumbr, dSOLdt,
      &                      FD%dTijdt(1,3,i:j),err
      &                     )
 
-            call getElVarCoef(
+              call getElVarCoef(
      &                      SD%ED, 'T22', SD%elNumbr, dSOLdt, 
      &                      FD%dTijdt(2,2,i:j),err
      &                     )
 
-            call getElVarCoef(
+              call getElVarCoef(
      &                      SD%ED, 'T23', SD%elNumbr, dSOLdt, 
      &                      FD%dTijdt(2,3,i:j),err
      &                     )
 
-            call getElVarCoef(
+              call getElVarCoef(
      &                      SD%ED, 'T33', SD%elNumbr, dSOLdt,
      &                      FD%dTijdt(3,3,i:j),err
      &                     )
 
 ! PAR SYMETRIE
-            FD%dTijdt(2,1,i:j) = FD%dTijdt(1,2,i:j)
-            FD%dTijdt(3,1,i:j) = FD%dTijdt(1,3,i:j)
-            FD%dTijdt(3,2,i:j) = FD%dTijdt(2,3,i:j)
+              FD%dTijdt(2,1,i:j) = FD%dTijdt(1,2,i:j)
+              FD%dTijdt(3,1,i:j) = FD%dTijdt(1,3,i:j)
+              FD%dTijdt(3,2,i:j) = FD%dTijdt(2,3,i:j)
 
 ! INTERPOLATION DE LA DERIVEE 
-            call TensInterpNI(FD%TijNI, FD%dTijdt, FD%dTijkdt, err)
-          endif
+              call TensInterpNI(FD%TijNI, FD%dTijdt, FD%dTijkdt, err)
+            endif
 
 ! ON CHERCHE LES INDICES DES NOEUDS DES ELEMENTS PARTAGEANT UNE FACE 
 ! CORRESPONDANTES AU NOEUD DE L'ELEMENT COURANT
-          do i = 1, 3
-            do j = i, 3
-              var = 'T11' 
-              if(i==1 .and. j==2) var = 'T12'
-              if(i==1 .and. j==3) var = 'T13'
-              if(i==2 .and. j==2) var = 'T22'
-              if(i==2 .and. j==3) var = 'T23'
-              if(i==3 .and. j==3) var = 'T33'
+            do i = 1, 3
+              do j = i, 3
+                var = 'T11' 
+                if(i==1 .and. j==2) var = 'T12'
+                if(i==1 .and. j==3) var = 'T13'
+                if(i==2 .and. j==2) var = 'T22'
+                if(i==2 .and. j==3) var = 'T23'
+                if(i==3 .and. j==3) var = 'T33'
               
-              do k = 1, SD%elNbFace
-                call DZEROS
-     &               (
-     &                FD%nbPhiTij,SD%FaceDDLNeighb(i,j,1:FD%nbPhiTij,k)
-     &               )
-              enddo
-
-              call getMeshFluxTable
-     &          (
-     &           SD%MD, var, e, SD%elNbFace, FD%nbPhiTij,  
-     &           SD%FaceIW(1:FD%nbPhiTij,1:SD%elNbFace), err
-     &          )
-
-              do n = 1, SD%elNbFace 
-                flag = 0
-                do k = 1, SD%nbFaceNod 
-                  idum = FaceNod(k,n)
-
-                  if(SD%BndFace(n))then
-                    call Dirichlet
+                do k = 1, SD%elNbFace
+                  call DZEROS
      &                 (
-     &                  var, TagFace(e,n), SD%FaceElCoord(n,1:3,k), 
-     &                  time, flag, val
+     &                FD%nbPhiTij,SD%FaceDDLNeighb(i,j,1:FD%nbPhiTij,k)
      &                 )
-
-                    if(flag/=0)then
-                      SD%FaceDDLNeighb(i,j,idum,n) = val 
-                      SD%FaceIW(50,idum) = flag
-                    endif
-                  endif
-
-                  if(flag ==0)then 
-                    ind = SD%FaceIW(idum,n)
-                    if(ind>0)then
-                      SD%FaceDDLNeighb(i,j,idum,n) = SOL(ind)
-                    elseif(ind<0)then
-                      ind = abs(ind)
-                      SD%FaceDDLNeighb(i,j,idum,n) = ShareDDL(ind) 
-                    else
-                      err = INVALID_ARG_ERR()
-                      call WriteErrMessage(err,  'DGElSolveur')
-                      return 
-                    endif
-                  endif
-                  
                 enddo
 
-                if(i==1 .and. j==1)then
+                call getMeshFluxTable
+     &               (
+     &           SD%MD, var, e, SD%elNbFace, FD%nbPhiTij,  
+     &           SD%FaceIW(1:FD%nbPhiTij,1:SD%elNbFace), err
+     &               )
+
+                do n = 1, SD%elNbFace 
+                  flag = 0
+                  do k = 1, SD%nbFaceNod 
+                    idum = FaceNod(k,n)
+
+                    if(SD%BndFace(n))then
+                      call Dirichlet
+     &                     (
+     &                  var, TagFace(e,n), SD%FaceElCoord(n,1:3,k), 
+     &                  time, flag, val
+     &                     )
+
+                      if(flag/=0)then
+                        SD%FaceDDLNeighb(i,j,idum,n) = val 
+                        SD%FaceIW(50,idum) = flag
+                      endif
+                    endif
+
+                    if(flag ==0)then 
+                      ind = SD%FaceIW(idum,n)
+                      if(ind>0)then
+                        SD%FaceDDLNeighb(i,j,idum,n) = SOL(ind)
+                      elseif(ind<0)then
+                        ind = abs(ind)
+                        SD%FaceDDLNeighb(i,j,idum,n) = ShareDDL(ind) 
+                      else
+                        err = INVALID_ARG_ERR()
+                        call WriteErrMessage(err,  'DGElSolveur')
+                        return 
+                      endif
+                    endif
+                  
+                  enddo
+
+                  if(i==1 .and. j==1)then
 ! EVALUATION DE W SUR LES POINTS DE GAUSS DE LA FACE
-                  call evalNI
+                    call evalNI
      &                 (
      &                  FD%TijNI2D, SD%FaceQuad2D(n,1:3,1:SD%nbQuad2D), 
      &                  SD%nbQuad2D, err
      &                 )
-                  call getNI(FD%TijNI2D, Phi2D, err)
-                  do l = 1, FD%nbPhiTij 
-                    do k = 1, SD%nbQuad2D
-                      FD%phiTij2D(n,l,k) = Phi2D(l,k)
-                    enddo 
-                  enddo
-                endif
+                    call getNI(FD%TijNI2D, Phi2D, err)
+                    do l = 1, FD%nbPhiTij 
+                      do k = 1, SD%nbQuad2D
+                        FD%phiTij2D(n,l,k) = Phi2D(l,k)
+                      enddo 
+                    enddo
+                  endif
 
-              enddo 
+                enddo 
+              enddo
             enddo
-          enddo
 
 ! PROPRIETE PHYSIQUE
 ! RECUPERATION DU TAG DE L'ELEMENT COURANT
-          ElTag = getMeshElTag(SD%MD,e,err)
+            ElTag = getMeshElTag(SD%MD,e,err)
             
-          do i = 1, SD%nbFluid       
-            call ElasticViscosity
+            do i = 1, SD%nbFluid       
+              call ElasticViscosity
      &          (
      &            SD%PD, SD%nbQuad3D, i, ElTag, FD%etak(:,i),err
      &          )
-            call TimeRelaxation
+              call TimeRelaxation
      &          (
      &            SD%PD, SD%nbQuad3D, i, ElTag, FD%lambdak(:,i),err
      &          )
-            call PTTCoefficient
+              call PTTCoefficient
      &          (
      &            SD%PD, SD%nbQuad3D, i, ElTag, FD%epsk(:,i),err
      &          )
-            call GiesekusCoefficient
+              call GiesekusCoefficient
      &          (
      &            SD%PD, SD%nbQuad3D, i, ElTag, FD%valphak(:,i),err
      &          )
 ! SUR LES FACES 
-            do j = 1, SD%elNbFace
-              call ElasticViscosity
+              do j = 1, SD%elNbFace
+                call ElasticViscosity
      &             (
      &              SD%PD, SD%nbQuad2D, i, ElTag, FD%etak2D(j,:,i), 
      &              err
      &             )
-              call TimeRelaxation
+                call TimeRelaxation
      &             (
      &              SD%PD, SD%nbQuad2D, i, ElTag, FD%lambdak2D(j,:,i), 
      &              err
      &             )
-            enddo
+              enddo
 
-          enddo  
+            enddo  
  
 ! PRISE EN COMPTE DE LA PSEUDO CONCENTRATION
-          if(SD%nbFluid > 1)then
-            idum = SD%nbFluid - 1
-            do i = 1, MAX(SD%nbFluid - 1,1)
-              var = 'F1'
-              if(i == 2) var = 'F2'
+            if(SD%nbFluid > 1)then
+              idum = SD%nbFluid - 1
+              do i = 1, MAX(SD%nbFluid - 1,1)
+                var = 'F1'
+                if(i == 2) var = 'F2'
 
-              call getElVarCoef
+                call getElVarCoef
      &             (
      &              SD%ED,var,SD%elNumbr,TR%SOLSTAR,TR%Fhat(:,i),err
      &             )
-              call InterpNI(TR%FNI,TR%FHat(:,i),TR%FHatk(:,i),err)
+                call InterpNI(TR%FNI,TR%FHat(:,i),TR%FHatk(:,i),err)
 
-            enddo 
-            call PseudoConcMerge(SD%nbQuad3D, TR%FHatk, idum, FD%etak) 
-            call PseudoConcMerge
+              enddo 
+              call PseudoConcMerge(SD%nbQuad3D, TR%FHatk, idum, FD%etak) 
+              call PseudoConcMerge
      &           (
      &            SD%nbQuad3D, TR%FHatk, idum, FD%lambdak
      &           ) 
-            call PseudoConcMerge(SD%nbQuad3D, TR%FHatk, idum, FD%epsk) 
-            call PseudoConcMerge
+              call PseudoConcMerge(SD%nbQuad3D, TR%FHatk, idum, FD%epsk) 
+              call PseudoConcMerge
      &           (
      &            SD%nbQuad3D, TR%FHatk, idum, FD%valphak
      &           )
 
-            do i = 1, SD%elNbFace 
-              call evalNI
+              do i = 1, SD%elNbFace 
+                call evalNI
      &             (
      &              TR%FNI2D, TR%phiF2D(i,1:TR%nbPhiF,1:SD%nbQuad2D), 
      &              SD%nbQuad2D, err
      &             ) 
 
-              do j = 1, SD%nbFluid 
-                call InterpNI
+                do j = 1, SD%nbFluid 
+                  call InterpNI
      &               (
      &                TR%FNI2D, TR%FHat(:,j), TR%FHatk(:,j), err
      &               )
-              enddo
+                enddo
 
-              call PseudoConcMerge
+                call PseudoConcMerge
      &             (
      &              SD%nbQuad2D, TR%FHatk, idum, FD%etak2D(i,:,:)
      &             )
-              call PseudoConcMerge
+                call PseudoConcMerge
      &             (
      &              SD%nbQuad2D, TR%FHatk, idum, FD%lambdak2D(i,:,:)
      &             )
 
-            enddo
+              enddo
 
-          endif
+            endif
+
+            if(FD%StabLC)then
+! TijHat
+              do i = 1, elNbVert
+! POUR T11Hat 
+                idum = SD%elVertInd(i)
+                FD%TijHat(1,1,i) = FD%TijStar(idum)
+! POUR T12Hat
+                idum = nbGeonode + SD%elVertInd(i)
+                FD%TijHat(1,2,i) = FD%TijStar(idum)
+                FD%TijHat(2,1,i) = FD%TijHat(1,2,i)
+! POUR T13Hat 
+                idum = 2*nbGeonode + SD%elVertInd(i)
+                FD%TijHat(1,3,i) = FD%TijStar(idum)
+                FD%TijHat(3,1,i) = FD%TijHat(1,3,i)
+! POUR T22Hat 
+                idum = 3*nbGeonode + SD%elVertInd(i)
+                FD%TijHat(2,2,i) = FD%TijStar(idum)
+! POUR T23Hat 
+                idum = 4*nbGeoNode + SD%elVertInd(i)
+                FD%TijHat(2,3,i) = FD%TijStar(idum)
+                FD%TijHat(3,2,i) = FD%TijHat(2,3,i)
+! POUR T33Hat 
+                idum = 5*nbGeoNode + SD%elVertInd(i)
+                FD%TijHat(3,3,i) = FD%TijStar(idum)
+              enddo 
+
+! INTERPOLATION DE TijHat EN TOUT POINT DE GAUSS
+              call TensInterpNI(SD%P1NI, FD%TijHat, FD%TijHatk, err)
+            endif
 
 ! PROJECTION DU TENSEUR DU TAUX DE DEFORMATION
-          do i = 1, 3
-            do j = 1, 3
-              do k = 1, SD%nbQuad3D
-                FD%VEForcek(i,j,k) = 
+            do i = 1, 3
+              do j = 1, 3
+                do k = 1, SD%nbQuad3D
+                  FD%VEForcek(i,j,k) = 
      &                              2.0d0*FD%etak(k,1)*FD%GammaUk(i,j,k)
-              enddo
-              call L2Projection
+                enddo
+                if(FD%StabLC)then
+                  ddum = 0.0d0
+                  do k = 1, SD%nbQuad3D
+                    FD%VEForcek(i,j,k) = FD%VEForcek(i,j,k) + 
+     &                               FD%StabLCParam*FD%TijHatk(i,j,k)
+                  enddo
+                endif
+                call L2Projection
      &             (
      &              SD%elMat, SD%elRHS, FD%d(i,j,1:FD%nbPhiTij),
      &              SD%nbQuad3D, SD%weight3D, FD%TijNI, 
      &              FD%VEForcek(i,j,1:SD%nbQuad3D), FD%nbPhiTij, 
      &              FD%PhiTij, err
      &             )      
+              enddo
             enddo
-          enddo
 
 ! ASSEMBLAGE 
 !   INITIALISATION 
-          do j = 1, 6*FD%nbPhiTij
-            call DZEROS(6*FD%nbPhiTij, SD%elMat(1:6*FD%nbPhiTij,j))
-          enddo
-          call DZEROS(6*FD%nbPhiTij, SD%elRHS)
+            do j = 1, 6*FD%nbPhiTij
+              call DZEROS(6*FD%nbPhiTij, SD%elMat(1:6*FD%nbPhiTij,j))
+            enddo
+            call DZEROS(6*FD%nbPhiTij, SD%elRHS)
 
-          call Viscoelastic 
+            call Viscoelastic 
      &         (
      &        FD%VRW, SD%ED, FD%Tij, FD%dTijdt, SD%FaceDDLNeighb, 
      &        FD%PhiTij, FD%PhiTij2D, SD%inflowFace, FD%BkGradPhiTij, 
@@ -8068,11 +8744,11 @@ CONTRAITES DE COURRANTS
      &        FD%valphak(:,1), SD%nbQuad3D, SD%Weight3D, SD%absJac3D, 
      &        SD%elDim, SD%elNbFace, SD%FaceNormal, SD%nbQuad2D, 
      &        SD%Weight2D, SD%FaceJac2D, .true., .false., SD%elMat, 
-     &        SD%elRHS, FD%VEModel, err
+     &        SD%elRHS, FD%VEModel, FD%StabLC, FD%StabLCParam, err
      &         )
 
 ! RESOLUTION 
-          call DGSolveMat
+            call DGSolveMat
      &         (
      &          SD%FaceDW(1,1:6*FD%nbPhiTij), 
      &          SD%FaceDW(2,1:6*FD%nbPhiTij), 
@@ -8086,90 +8762,90 @@ CONTRAITES DE COURRANTS
 
 ! APPLICATION DE LA CORRECTION
 ! T11
-          i = 1
-          j = FD%nbPhiTij
-          SD%FaceDW(1,i:j) = FD%Tij(1,1,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
+            i = 1
+            j = FD%nbPhiTij
+            SD%FaceDW(1,i:j)=FD%Tij(1,1,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
 ! T12
-          i = FD%nbPhiTij+1
-          j = 2*FD%nbPhiTij
-          SD%FaceDW(1,i:j) = FD%Tij(1,2,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
+            i = FD%nbPhiTij+1
+            j = 2*FD%nbPhiTij
+            SD%FaceDW(1,i:j)=FD%Tij(1,2,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
 ! T13 
-          i = 2*FD%nbPhiTij+1
-          j = 3*FD%nbPhiTij
-          SD%FaceDW(1,i:j) = FD%Tij(1,3,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
+            i = 2*FD%nbPhiTij+1
+            j = 3*FD%nbPhiTij
+            SD%FaceDW(1,i:j)=FD%Tij(1,3,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
 ! T22
-          i = 3*FD%nbPhiTij+1
-          j = 4*FD%nbPhiTij
-          SD%FaceDW(1,i:j) = FD%Tij(2,2,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
+            i = 3*FD%nbPhiTij+1
+            j = 4*FD%nbPhiTij
+            SD%FaceDW(1,i:j)=FD%Tij(2,2,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
 ! T23
-          i = 4*FD%nbPhiTij+1
-          j = 5*FD%nbPhiTij
-          SD%FaceDW(1,i:j) = FD%Tij(2,3,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
+            i = 4*FD%nbPhiTij+1
+            j = 5*FD%nbPhiTij
+            SD%FaceDW(1,i:j)=FD%Tij(2,3,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
 ! T33
-          i = 5*FD%nbPhiTij+1
-          j = 6*FD%nbPhiTij
-          SD%FaceDW(1,i:j) = FD%Tij(3,3,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
+            i = 5*FD%nbPhiTij+1
+            j = 6*FD%nbPhiTij
+            SD%FaceDW(1,i:j)=FD%Tij(3,3,1:FD%nbPhiTij)+SD%FaceDW(3,i:j)
 
 ! POST-PROCESSING
 ! CALCUL DE LA NORME DU RESIDU
-          ddum = DNRM2(6*FD%nbPhiTij,SD%elRHS(1:6*FD%nbPhiTij),1)
-          ResNRMP = sqrt(ResNRMP**2.0d0+ddum**2.0d0)  
+            ddum = DNRM2(6*FD%nbPhiTij,SD%elRHS(1:6*FD%nbPhiTij),1)
+            ResNRMP = sqrt(ResNRMP**2.0d0+ddum**2.0d0)  
 
 ! ACTUALISE LA SOLUTION
 ! T11 
-          i = 1
-          j = FD%nbPhiTij
-          FD%Tij(1,1,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
+            i = 1
+            j = FD%nbPhiTij
+            FD%Tij(1,1,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
 ! T12
-          i = FD%nbPhiTij+1
-          j = 2*FD%nbPhiTij
-          FD%Tij(1,2,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
+            i = FD%nbPhiTij+1
+            j = 2*FD%nbPhiTij
+            FD%Tij(1,2,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
 ! T13
-          i = 2*FD%nbPhiTij+1
-          j = 3*FD%nbPhiTij
-          FD%Tij(1,3,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
+            i = 2*FD%nbPhiTij+1
+            j = 3*FD%nbPhiTij
+            FD%Tij(1,3,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
 ! T22
-          i = 3*FD%nbPhiTij+1
-          j = 4*FD%nbPhiTij
-          FD%Tij(2,2,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
+            i = 3*FD%nbPhiTij+1
+            j = 4*FD%nbPhiTij
+            FD%Tij(2,2,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
 ! T23
-          i = 4*FD%nbPhiTij+1
-          j = 5*FD%nbPhiTij
-          FD%Tij(2,3,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
+            i = 4*FD%nbPhiTij+1
+            j = 5*FD%nbPhiTij
+            FD%Tij(2,3,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
 ! T33
-          i = 5*FD%nbPhiTij+1
-          j = 6*FD%nbPhiTij
-          FD%Tij(3,3,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
+            i = 5*FD%nbPhiTij+1
+            j = 6*FD%nbPhiTij
+            FD%Tij(3,3,1:FD%nbPhiTij) = SD%FaceDW(1,i:j)
             
 !   CALCUL DES NORMES
-          dSOLNRMP = 
+            dSOLNRMP = 
      &           sqrt(dSOLNRMP**P +
      &           DNRM2(6*FD%nbPhiTij,SD%FaceDW(3,1:6*FD%nbPhiTij),1)**P) 
-          SOLNRMP = 
+            SOLNRMP = 
      &           sqrt(SOLNRMP**P +
      &           DNRM2(6*FD%nbPhiTij,SD%FaceDW(1,1:6*FD%nbPhiTij),1)**P)
-          ddum = DNRMINF(6*FD%nbPhiTij, SD%FaceDW(3,1:6*FD%nbPhiTij))
-          if(ddum>dSOLNRMINF) dSOLNRMINF = ddum
+            ddum = DNRMINF(6*FD%nbPhiTij, SD%FaceDW(3,1:6*FD%nbPhiTij))
+            if(ddum>dSOLNRMINF) dSOLNRMINF = ddum
 
 !   ON INSERE DANS SOL
-          do i = 1, 3
-            do j = i, 3
-              var = 'T11' 
-              if(i==1 .and. j==2) var = 'T12'
-              if(i==1 .and. j==3) var = 'T13'
-              if(i==2 .and. j==2) var = 'T22'
-              if(i==2 .and. j==3) var = 'T23'
-              if(i==3 .and. j==3) var = 'T33'
+            do i = 1, 3
+              do j = i, 3
+                var = 'T11' 
+                if(i==1 .and. j==2) var = 'T12'
+                if(i==1 .and. j==3) var = 'T13'
+                if(i==2 .and. j==2) var = 'T22'
+                if(i==2 .and. j==3) var = 'T23'
+                if(i==3 .and. j==3) var = 'T33'
 
-              call putElVarCoef
+                call putElVarCoef
      &           (
      &            SD%ED, var, SD%elNumbr, SOL, 
      &            FD%Tij(i,j,1:FD%nbPhiTij), err
      &           ) 
+              enddo
             enddo
-          enddo
 
-
+          endif 
         endif 
       endif
 
@@ -8335,6 +9011,10 @@ CONTRAITES DE COURRANTS
       integer                                       :: n 
       integer                                       :: e 
       integer                                       :: nbElement
+      double precision                              :: a 
+      double precision                              :: b 
+      double precision                              :: c 
+      double precision                              :: lambda 
       integer                                       :: rank 
       integer                                       :: nbProc 
       integer                                       :: idum 
@@ -8343,8 +9023,10 @@ CONTRAITES DE COURRANTS
       double precision                              :: NormErrF
       double precision                              :: NormErrP
       double precision, dimension(6)                :: NormErrTij
+      double precision, dimension(6)                :: NormErrSij
       double precision, dimension(6)                :: NormErrd  
       double precision, dimension(3)                :: NormErrH 
+      double precision, dimension(6)                :: NormErrTijHat
       double precision                              :: jac
       double precision, dimension(3)                :: USOL
       double precision, dimension(3,3)              :: GradUSOL
@@ -8356,6 +9038,7 @@ CONTRAITES DE COURRANTS
       double precision                              :: UDivFSOL 
       double precision                              :: UDivTijSOL
       double precision, dimension(6)                :: TijSOL
+      double precision, dimension(6)                :: SijSOL 
       double precision, dimension(6)                :: dSOL  
       double precision                              :: PSOL 
       double precision, dimension(3)                :: HSOL
@@ -8366,13 +9049,15 @@ CONTRAITES DE COURRANTS
       integer, dimension(:,:), pointer          :: elFaceGraph  =>NULL()
       double precision                              :: ddum
       integer                                       :: elNbEdge
+      integer                                       :: nbGeonode
+      integer                                       :: elNbVert
 
       time = 1.0d0
   ! ACQUISITION DES DONNEES
       nbElement = getMeshNbElement(MP%SD%MD, err)
       elNbEdge   = getElNbEdge(MP%SD%ED, err)
-      normU   = .false.
-      normH1U = .false.
+      normU   = .true.
+      normH1U = .true.
       normH1T = .false.
 ! ACQUISITION DU RANG DU PROCESSUS ET DU NOMBRE DE PROCESSEUR 
       call MPI_Comm_Rank(MPI_COMM_WORLD, rank, err)
@@ -8380,6 +9065,8 @@ CONTRAITES DE COURRANTS
   ! INITIALISATION
       call DZEROS(3, NormErrU)
       call DZEROS(6, normErrTij)
+      call DZEROS(6, NormErrSij)
+      call DZEROS(6, normErrTijHat)
       call DZEROS(6, normErrd)
       call DZEROS(3, NormErrH)
       NormErrT = 0.0d0 
@@ -8445,16 +9132,16 @@ CONTRAITES DE COURRANTS
         call VectInterpBkNIGamma(MP%FD%UNI, MP%FD%U, MP%FD%GammaUk,err)
 
           do k = 1, MP%SD%nbQuad3D
-            USOL(1) = exp(MP%SD%Quad3DK(2,k)+time)
-            USOL(2) = 0.0d0
-            USOL(3) = 0.0d0
+            USOL(1) = 1.0d0-MP%SD%Quad3DK(2,k)**4.0d0 !1.0d0-MP%SD%Quad3DK(2,k)**4.0d0 !exp(MP%SD%Quad3DK(2,k)+time)
+            USOL(2) = 0.0d0 !1.0d0-MP%SD%Quad3DK(3,k)**4.0d0 !0.0d0
+            USOL(3) = 0.0d0!1.0d0-MP%SD%Quad3DK(1,k)**4.0d0
             GradUSOL(1,1) = 0.0d0
-            GradUSOL(1,2) = exp(MP%SD%Quad3DK(2,k)+time)
+            GradUSOL(1,2) = -4.0d0*MP%SD%Quad3DK(2,k)**3.0d0  !0.0d0 ! exp(MP%SD%Quad3DK(2,k)+time)
             GradUSOL(1,3) = 0.0d0
             GradUSOL(2,1) = 0.0d0
             GradUSOL(2,2) = 0.0d0
-            GradUSOL(2,3) = 0.0d0
-            GradUSOL(3,1) = 0.0d0
+            GradUSOL(2,3) = 0.0d0!-4.0d0*MP%SD%Quad3DK(3,k)**3.0d0! 0.0d0
+            GradUSOL(3,1) = 0.0d0!-4.0d0*MP%SD%Quad3DK(1,k)**3.0d0
             GradUSOL(3,2) = 0.0d0
             GradUSOL(3,3) = 0.0d0
             normErrU(1) = normErrU(1) + 
@@ -8730,41 +9417,146 @@ CONTRAITES DE COURRANTS
 ! TRANSFORMATION DES INTERPOLANTS
           call evalBkNIGrad(MP%FD%TijNI, MP%SD%Bk, err)
 
+          if(MP%FD%isConfLog)then
+
+! LES COEFFICIENTS 
+          i = 1
+          j = MP%FD%nbPhiTij
+          call getElVarCoef(
+     &                     MP%SD%ED, 'S11', MP%SD%elNumbr, SOL,
+     &                     MP%FD%Sij(1,1,i:j), err
+     &                    )
+         
+          call getElVarCoef(
+     &                     MP%SD%ED, 'S12',  MP%SD%elNumbr, SOL,
+     &                     MP%FD%Sij(1,2,i:j),err
+     &                    )
+         
+          call getElVarCoef(
+     &                     MP%SD%ED, 'S13', MP%SD%elNumbr, SOL,
+     &                     MP%FD%Sij(1,3,i:j),err
+     &                    )
+
+          call getElVarCoef(
+     &                     MP%SD%ED, 'S22', MP%SD%elNumbr, SOL, 
+     &                     MP%FD%Sij(2,2,i:j),err
+     &                    )
+
+          call getElVarCoef(
+     &                     MP%SD%ED, 'S23', MP%SD%elNumbr, SOL, 
+     &                     MP%FD%Sij(2,3,i:j),err
+     &                    )
+
+          call getElVarCoef(
+     &                     MP%SD%ED, 'S33', MP%SD%elNumbr, SOL,
+     &                     MP%FD%Sij(3,3,i:j),err
+     &                    )
+
+! INTERPOLATION DE Sij EN TOUT POINT DE GAUSS
+          call TensInterpNI(MP%FD%TijNI, MP%FD%Sij, MP%FD%Sijk, err)
+
+! INTERPOLATION DU GRADIENT DE Sij EN TOUT POINT DE GAUSS
+          call TensInterpBkNIGrad
+     &         (
+     &          MP%FD%TijNI, MP%FD%Sij, MP%FD%GradSijk, err
+     &         )
+
+          endif 
+
 ! INTERPOLATION DU GRADIENT DE Tij EN TOUT POINT DE GAUSS
           call TensInterpBkNIGrad
      &         (
      &          MP%FD%TijNI, MP%FD%Tij, MP%FD%GradTijk, err
      &         )
 
+
 ! PROJECTION DU TENSEUR DU TAUX DE DEFORMATION
-          do i = 1, 3
-            do j = 1, 3
-              do k = 1, MP%SD%nbQuad3D
-                MP%FD%dk(i,j,k) = MP%FD%GammaUk(i,j,k)
-              enddo
-              call L2Projection
-     &             (
-     &          MP%SD%elMat, MP%SD%elRHS, MP%FD%d(i,j,1:MP%FD%nbPhiTij),
-     &          MP%SD%nbQuad3D, MP%SD%weight3D, MP%FD%TijNI, 
-     &          MP%FD%dk(i,j,1:MP%SD%nbQuad3D), MP%FD%nbPhiTij, 
-     &          MP%FD%PhiTij, err
-     &             )     
-            enddo
-          enddo
+          do i = 1, elNbVert
+! POUR COMPOSANTE (1,1)
+            idum = MP%SD%elVertInd(i)
+            MP%FD%d(1,1,i) = MP%FD%dStar(idum)
+! POUR COMPOSANTE (1,2)
+            idum = nbGeonode + MP%SD%elVertInd(i)
+            MP%FD%d(1,2,i) = MP%FD%dStar(idum)
+            MP%FD%d(2,1,i) = MP%FD%d(1,2,i)
+! POUR COMPOSANTE (1,3) 
+            idum = 2*nbGeonode + MP%SD%elVertInd(i)
+            MP%FD%d(1,3,i) = MP%FD%dStar(idum)
+            MP%FD%d(3,1,i) = MP%FD%d(1,3,i)
+! POUR COMPOSANTE (2,2) 
+            idum = 3*nbGeonode + MP%SD%elVertInd(i)
+            MP%FD%d(2,2,i) = MP%FD%dStar(idum)
+! POUR COMPOSANTE (2,3) 
+            idum = 4*nbGeoNode + MP%SD%elVertInd(i)
+            MP%FD%d(2,3,i) = MP%FD%dStar(idum)
+            MP%FD%d(3,2,i) = MP%FD%d(2,3,i)
+! POUR COMPOSANTE (3,3) 
+            idum = 5*nbGeoNode + MP%SD%elVertInd(i)
+            MP%FD%d(3,3,i) = MP%FD%dStar(idum)
+          enddo 
+! INTERPOLATION DE TijHat EN TOUT POINT DE GAUSS
+          call TensInterpNI(MP%SD%P1NI, MP%FD%d, MP%FD%dk, err)
+
+! TijHat
+          do i = 1, elNbVert
+! POUR T11Hat 
+            idum = MP%SD%elVertInd(i)
+            MP%FD%TijHat(1,1,i) = MP%FD%TijStar(idum)
+! POUR T12Hat
+            idum = nbGeonode + MP%SD%elVertInd(i)
+            MP%FD%TijHat(1,2,i) = MP%FD%TijStar(idum)
+            MP%FD%TijHat(2,1,i) = MP%FD%TijHat(1,2,i)
+! POUR T13Hat 
+            idum = 2*nbGeonode + MP%SD%elVertInd(i)
+            MP%FD%TijHat(1,3,i) = MP%FD%TijStar(idum)
+            MP%FD%TijHat(3,1,i) = MP%FD%TijHat(1,3,i)
+! POUR T22Hat 
+            idum = 3*nbGeonode + MP%SD%elVertInd(i)
+            MP%FD%TijHat(2,2,i) = MP%FD%TijStar(idum)
+! POUR T23Hat 
+            idum = 4*nbGeoNode + MP%SD%elVertInd(i)
+            MP%FD%TijHat(2,3,i) = MP%FD%TijStar(idum)
+            MP%FD%TijHat(3,2,i) = MP%FD%TijHat(2,3,i)
+! POUR T33Hat 
+            idum = 5*nbGeoNode + MP%SD%elVertInd(i)
+            MP%FD%TijHat(3,3,i) = MP%FD%TijStar(idum)
+          enddo 
+
+! INTERPOLATION DE TijHat EN TOUT POINT DE GAUSS
+          call TensInterpNI(MP%SD%P1NI,MP%FD%TijHat,MP%FD%TijHatk,err)
+
 
           do k = 1, MP%SD%nbQuad3D
-            TijSOL(1) = exp(2.0d0*(MP%SD%Quad3DK(2,k)+time))/3.0d0
-            TijSOL(2) = exp(MP%SD%Quad3DK(2,k)+time)/2.0d0
+            lambda = 0.5d0
+            TijSOL(1) = 2.0d0*lambda*16.0d0*MP%SD%Quad3DK(2,k)**6.0d0 
+            TijSOL(2) = -4.0d0*MP%SD%Quad3DK(2,k)**3.0d0 
             TijSOL(3) = 0.0d0
             TijSOL(4) = 0.0d0
             TijSOL(5) = 0.0d0
             TijSOL(6) = 0.0d0
             dSOL(1) = 0.0D0
-            dSOL(2) = exp(MP%SD%Quad3DK(2,k)+time)/2.0D0
-            dSOL(3) = 0.0d0
+            dSOL(2) = -4.0d0*MP%SD%Quad3DK(2,k)**3.0d0/2.0d0
+            dSOL(3) = 0.0D0
             dSOL(4) = 0.0d0 
-            dSOL(5) = 0.0d0
+            dSOL(5) = 0.0d0 
             dSOL(6) = 0.0d0
+            if(MP%SD%Quad3DK(2,k)==0.0d0)then
+              call DZEROS(6, SijSOL)
+            else
+              a = 1.0d0+16.0d0*MP%SD%Quad3DK(2,k)**6.0d0*lambda**2.0d0
+              b = sqrt(MP%SD%Quad3DK(2,k)**6.0d0*lambda**2.0d0*a)
+              c = 4.0d0*MP%SD%Quad3DK(2,k)**6.0d0*lambda**2.0d0
+              SijSOL(1) = ( (-c+b)*log(a-4.0d0*b) + 
+     &              (c+b)*log(a+4.0d0*b) )/(2.0d0*b)
+              SijSOL(2) = MP%SD%Quad3DK(2,k)**3.0d0* 
+     &             lambda*( log(a-4.0d0*b) - log(a+4.0d0*b) )/(2.0d0*b)
+              SijSOL(3) = 0.0d0
+              SijSOL(4) = ( (c+b)*log(a-4.0d0*b) + 
+     &              (-c+b)*log(a+4.0d0*b) )/(2.0d0*b)
+              SijSOL(5) = 0.0d0
+              SijSOL(6) = 0.0d0
+            endif 
+
 
             normErrTij(1) = normErrTij(1) + 
      &         (MP%FD%Tijk(1,1,k)-
@@ -8784,6 +9576,29 @@ CONTRAITES DE COURRANTS
             normErrTij(6) = normErrTij(6) + 
      &         (MP%FD%Tijk(3,3,k)-
      &         TijSOL(6))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+            if(MP%FD%isConfLog)then
+
+              normErrSij(1) = normErrSij(1) + 
+     &         (MP%FD%Sijk(1,1,k)-
+     &         SijSOL(1))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+              normErrSij(2) = normErrSij(2) + 
+     &         (MP%FD%Sijk(1,2,k)-
+     &         SijSOL(2))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+              normErrSij(3) = normErrSij(3) + 
+     &         (MP%FD%Sijk(1,3,k)-
+     &         SijSOL(3))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+              normErrSij(4) = normErrSij(4) + 
+     &         (MP%FD%Sijk(2,2,k)-
+     &         SijSOL(4))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+              normErrSij(5) = normErrSij(5) + 
+     &         (MP%FD%Sijk(2,3,k)-
+     &         SijSOL(5))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+              normErrSij(6) = normErrSij(6) + 
+     &         (MP%FD%Sijk(3,3,k)-
+     &         SijSOL(6))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+            endif 
 
 ! POUR DG
             h = 0.05d0!1.0d0/6.0d0!0.1d0
@@ -8855,6 +9670,26 @@ CONTRAITES DE COURRANTS
             normErrd(6) = normErrd(6) + 
      &         (MP%FD%dk(3,3,k)-
      &         dSOL(6))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+
+            normErrTijHat(1) = normErrTijHat(1) + 
+     &         (MP%FD%TijHatk(1,1,k)-
+     &         TijSOL(1))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+            normErrTijHat(2) = normErrTijHat(2) + 
+     &         (MP%FD%TijHatk(1,2,k)-
+     &         TijSOL(2))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+            normErrTijHat(3) = normErrTijHat(3) + 
+     &         (MP%FD%TijHatk(1,3,k)-
+     &         TijSOL(3))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+            normErrTijHat(4) = normErrTijHat(4) + 
+     &         (MP%FD%TijHatk(2,2,k)-
+     &         TijSOL(4))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+            normErrTijHat(5) = normErrTijHat(5) + 
+     &         (MP%FD%TijHatk(2,3,k)-
+     &         TijSOL(5))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+            normErrTijHat(6) = normErrTijHat(6) + 
+     &         (MP%FD%TijHatk(3,3,k)-
+     &         TijSOL(6))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
           enddo
 
         endif
@@ -8873,7 +9708,7 @@ CONTRAITES DE COURRANTS
           call InterpNI(MP%FD%PNI, MP%FD%P, MP%FD%GradPk(:,1), err)
 
           do k = 1, MP%SD%nbQuad3D
-            PSOL = MP%SD%Quad3DK(1,k)**2.0d0!MP%SD%Quad3DK(1,k)**2.0d0
+            PSOL = MP%SD%Quad3DK(1,k)**2.0d0!MP%SD%Quad3DK(1,k)**2.0d0!MP%SD%Quad3DK(1,k)**2.0d0
 
             normErrP = normErrP + 
      &              (MP%FD%GradPk(k,1)-PSOL)**2.0d0*
@@ -9047,6 +9882,20 @@ CONTRAITES DE COURRANTS
         normErrTij(1) = normErrTij(1) + DRECV_BUF(i)
       enddo 
       normErrTij(1) = sqrt(normErrTij(1))
+      idum = nbProc+1
+      call DZEROS(idum, DSEND_BUF)
+      DSEND_BUF(rank+1) = normErrSij(1)+normErrSij(2)+normErrSij(3)+
+     &                    normErrSij(4)+normErrSij(5)+normErrSij(6)
+      call MPI_ALLREDUCE
+     &         (
+     &          DSEND_BUF, DRECV_BUF, idum, MPI_DOUBLE,  
+     &          MPI_SUM, MPI_COMM_WORLD, err
+     &         )
+      normErrSij(1) = 0.0d0
+      do i = 1, idum 
+        normErrSij(1) = normErrSij(1) + DRECV_BUF(i)
+      enddo 
+      normErrSij(1) = sqrt(normErrSij(1))
 
       DSEND_BUF(rank+1) = normErrd(1)+normErrd(2)+normErrd(3)+
      &                    normErrd(4)+normErrd(5)+normErrd(6)
@@ -9060,6 +9909,20 @@ CONTRAITES DE COURRANTS
         normErrd(1) = normErrd(1) + DRECV_BUF(i)
       enddo 
       normErrd(1) = sqrt(normErrd(1)) 
+
+      DSEND_BUF(rank+1) = normErrTijHat(1)+normErrTijHat(2)+
+     &                    normErrTijHat(3)+normErrTijHat(4)+
+     &                    normErrTijHat(5)+normErrTijHat(6)
+      call MPI_ALLREDUCE
+     &         (
+     &          DSEND_BUF, DRECV_BUF, idum, MPI_DOUBLE,  
+     &          MPI_SUM, MPI_COMM_WORLD, err
+     &         )
+      normErrTijHat(1) = 0.0d0
+      do i = 1, idum 
+        normErrTijHat(1) = normErrTijHat(1) + DRECV_BUF(i)
+      enddo 
+      normErrTijHat(1) = sqrt(normErrTijHat(1)) 
 
 ! LE CHAMP MAGNETIQUE
       idum = nbProc+1
@@ -9091,8 +9954,10 @@ CONTRAITES DE COURRANTS
           write(6,*) 'NORM SUR P   : ', normErrP
         endif
         if(getVarDOF(MP%SD%ED, 'T11', err)>0)then  
-          write(6,*) 'NORM SUR Tij : ', normErrTij(1)
-          write(6,*) 'NORM SUR d   : ', normErrd(1)
+          write(6,*) 'NORM SUR Tij    : ', normErrTij(1)
+          write(6,*) 'NORM SUR Sij    : ', normErrSij(1)
+          write(6,*) 'NORM SUR d      : ', normErrd(1)
+          write(6,*) 'NORM SUR TijHat : ', normErrTijHat(1)
         endif
   !        write(6,*) 'NORME H1 SUR T   : ', normErrT
         if(getVarDOF(MP%SD%ED, 'F1', err)>0)then 
@@ -9107,6 +9972,1046 @@ CONTRAITES DE COURRANTS
       err = ok()
 
       end subroutine computeError
+!======================================================================!
+!                                                                      !
+!======================================================================!  
+      subroutine VolumeInitialization(MP,  err)
+      implicit none 
+! ARGUMENT(S)
+      type(MultiPhysicsData) , intent(inout)              :: MP
+      integer, intent(out)                                :: err
+
+! VARIABLE
+      integer                                             :: k
+      integer                                             :: n
+
+      MP%SD%Vols = 0.0d0
+
+      err = OK()
+      return
+      end subroutine VolumeInitialization
+!======================================================================!
+!                                                                      !
+!======================================================================!  
+      subroutine computeVolume(MP, SOL, err)
+      implicit none 
+! ARGUMENT(S)
+      type(MultiPhysicsData) , intent(inout)              :: MP
+      double precision, dimension(:), intent(inout)       :: SOL
+      integer, intent(out)                                :: err
+
+! VARIABLE
+      integer                                   :: LBND, UBND
+      integer                                   :: e
+      integer                                   :: i 
+      integer                                   :: j 
+      integer                                   :: II
+      integer                                   :: JJ
+      integer                                   :: nbElement
+      double precision, dimension(2)            :: MF
+      double precision                          :: ISO
+
+      type(NodalInterp)                         :: NI
+      double precision, dimension(4)            :: RV
+      integer                                   :: NN
+      double precision                          :: P1
+      double precision                          :: jac 
+      character(len=16)                         :: PhiType
+      double precision,dimension(3,2)           :: V1 
+      double precision,dimension(2)             :: V2
+
+
+      call INIT_RANDOM_SEED()
+
+      nbElement   = getMeshNbElement(MP%SD%MD, err)
+
+      do e = 1, nbElement 
+! ON VA CHERCHER LA NUMEROTATION LOCALE
+        call getMeshElNumbr(MP%SD%MD,e,MP%SD%elNumbr, err)
+        call getMeshElVertex(MP%SD%MD,e,MP%SD%elVert,err)
+        call getMeshElVertInd(MP%SD%MD,e,MP%SD%elVertInd,err)
+        
+! CALCULE DE LA TAILLE DE L'ELEMENT E
+        call elDimension(MP%SD%ED, MP%SD%elVert, MP%SD%elDim, err)
+        
+! LA MATRICE DE TRANSFORMATION DES DERIVEES
+        call BkMat(MP%SD%elVert, MP%SD%Bk, jac, err)
+
+! POUR L'INTEGRATION NUMERIQUE
+        MP%SD%absJac3D = abs(jac)
+
+        ISO = getPseudoConcISO()
+
+! ACQUISITION DES COEFFICIENTS DE F
+        call getElVarCoef
+     &  (MP%SD%ED,'F1',MP%SD%elNumbr,SOL,MP%TR%F(:,1),err)
+
+!       PhiType = getVarInterpType(MP%SD%ED,'F1',err)
+!       V1 = 0.0d0 
+!       call newNI(NI, V1,1,PhiType,err)
+
+! CALCUL DES VOLUMES A BRAS AVEC UN ALGORITHME D'INTEGRATION DE TYPE
+! MONTE-CARLO. ON PEUT AMELIORER L'INTEGRALE EN AUGMENTANT NN.
+
+        NN = 1024
+        MF = 0.0d0
+        MP%SD%vols(2) = MP%SD%vols(2)
+     &                                + MP%SD%absJac3D/6.0d0
+            
+        do j = 1, 1
+          do i = 1, MP%TR%nbPhiF
+            if(MP%TR%F(i,j) > ISO) MF(j) = MF(j) + 1.0d0
+          enddo
+                
+          if(MF(j) < 1.0d0*MP%TR%nbPhiF .and. MF(j) > 0.0d0)then
+            do i = 1, NN 
+              call RANDOM_NUMBER(RV(2:4))
+              call DQSORT(RV,2,4)
+        
+              RV(1)   = 0.0d0
+              RV(1:3) = RV(2:4)-RV(1:3)
+              RV(4)   = 1.0d0-RV(4)
+        
+              P1 = sum(MP%TR%F(1:4,j)*RV(1:4))
+              if(P1 > ISO) MF(j) = MF(j)+1.0d0
+            enddo
+            MF(j) = MF(j)/(NN+MP%TR%nbPhiF)
+          else
+            MF(j) = MF(j)/MP%TR%nbPhiF
+          endif
+! VOLUME F > 0.5 APPROX
+          MP%SD%vols(j) = MP%SD%vols(j) 
+     &                       + MF(j)*MP%SD%absJac3D/6.0d0
+               
+! VOLUME F < 0.5 APPROX               
+          MP%SD%vols(2) = MP%SD%vols(2) 
+     &                       - MF(j)*MP%SD%absJac3D/6.0d0
+        enddo  
+      enddo 
+
+
+      err = OK()
+      return
+      end subroutine computeVolume
+!======================================================================!
+!                                                                      !
+!======================================================================!  
+      subroutine TijReconstructionDL2P
+     &           (
+     &            QD, MD, ED, SOL, TijHat, GradTijHat, err
+     &           )
+      implicit none 
+! ARGUMENT(S)
+      type(QuadratureData), intent(inout)             :: QD
+      type(MeshData), intent(in)                      :: MD
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: SOL
+      double precision, dimension(:), intent(inout)   :: TijHat
+      double precision, dimension(:,:), intent(inout) :: GradTijHat
+      integer, intent(out)                            :: err
+
+! VARIABLES
+      integer                                   :: n
+      integer                                   :: k
+      integer                                   :: l
+      integer                                   :: e
+      integer                                   :: i
+      integer                                   :: j
+      integer                                   :: nbQuad3D
+
+      integer                                   :: elNbVert
+      integer, dimension(:), pointer            :: elVertInd    =>NULL()
+      integer, dimension(:), pointer            :: elNumbr      =>NULL()
+      double precision, dimension(:,:), pointer :: elVert       =>NULL()
+      integer                                   :: nbGeoNode
+      integer, dimension(:), pointer            :: nodePtr      =>NULL()
+      integer, dimension(:), pointer            :: elList       =>NULL()
+
+      integer                                      :: ELDOF
+      type(NodalInterp)                            :: NIG
+      character(len=16)                            :: GPhiType
+      double precision, dimension(:), pointer      :: Tij       =>NULL()
+      double precision, dimension(:), pointer      :: Tijk      =>NULL()
+      double precision, dimension(:,:),pointer     :: GradTijk  =>NULL()
+
+      double precision, dimension(:), pointer   :: TijHatAvr    =>NULL()
+      integer                                   :: nbNeighbor
+
+      double precision, dimension(:,:), pointer :: Quad3D       =>NULL()
+      double precision, dimension(:), pointer   :: Weight       =>NULL()
+      double precision                          :: jac
+
+      integer                                   :: idum
+      integer                                   :: offSet 
+      double precision                          :: elVol
+      double precision                          :: Vol
+
+      double precision, dimension(3,3)          :: Bk
+      character(len=5)                          :: Var
+
+! RECCUPERATION DE DONNEES SUR L'ELEMENT DE REFERENCE  
+      Var = 'T11'
+      elNbVert = getElNbVert(ED,err)
+      GPhiType = getVarInterpType(ED,Var,err)
+      ELDOF    = getVarNBELDOF(ED,'',err)
+
+! CONNECTION A LA TABLE DES POINT DE Quad3D
+      call getQuadPoint(QD, 3, Quad3D, err)
+      call getQuadWeight(QD, 3, Weight, err)
+      nbQuad3D = getQuadNbPoint(QD, 3, err)
+
+! RECUPERATION DE DONNEES DU MAILLAGE
+      nbGeoNode = getMeshNbGeoNode(MD,err)
+      call getMeshNodeElement(MD,nodePtr, elList, err)
+! ALLOCATION
+      allocate(elVertInd(elNbVert), stat=err)
+      if(err==0) allocate(elVert(3,elNbVert), stat=err)
+      if(err==0) allocate(elNumbr(ELDOF), stat=err)
+      if(err==0) allocate(Tij(ELDOF), stat=err)
+      if(err==0) allocate(Tijk(nbQuad3D), stat=err)
+      if(err==0) allocate(TijHatAvr(nbGeoNode), stat=err)
+      if(err==0) allocate(GradTijk(3,nbQuad3D), stat=err)
+      
+      if(err == 0) call newNI(NIG, Quad3D, nbQuad3D, GPhiType, err)
+      if(err /= 0)then
+         err = MEMORY_ERR()
+         call WriteErrMessage(err, 'TijReconstructionDL2P')
+         return
+      endif
+
+      do j = 1, 6 
+
+! ON CALCUL LE OFFSET 
+        offSet = (j-1)*nbGeoNode
+        if(j==1)then 
+          Var = 'T11'
+        elseif(j==2)then
+          Var = 'T12'
+        elseif(j==3)then 
+          Var = 'T13'
+        elseif(j==4)then 
+          Var = 'T22'
+        elseif(j==5)then 
+          Var = 'T23'
+        elseif(j==6)then 
+          Var = 'T33'
+        endif
+
+        do n = 1, nbGeoNode
+! ON TIENT COMPTE DE SA POSITION DANS TijHat
+          idum = offSet + n 
+          TijHat(idum) = 0.0d0
+          GradTijHat(1,idum) = 0.0d0 
+          GradTijHat(2,idum) = 0.0d0 
+          GradTijHat(3,idum) = 0.0d0 
+
+          Vol   = 0.0d0
+
+          do l = nodePtr(n), nodePtr(n+1) - 1
+              e = elList(l)
+! ON VA CHERCHER DE L'INFORMATION SUR L'ELEMENT COURANT
+            call getMeshElVertex(MD, e, elVert, err)
+            call getMeshElVertInd(MD, e, elVertInd, err)
+            call getMeshElNumbr(MD, e, elNumbr, err)
+
+! ON CALCUL LA MATRICE DE TRANSFORMATION DES DERIVEES
+            call BkMat(elVert, Bk, jac, err)
+
+! INITIALISATION DE LA PROJECTION
+! LES COEFFICIENTS D'INTERPOLATION
+            call getElVarCoef(ED,Var,elNumbr,SOL,Tij,err)           
+
+! INTERPOLATION 
+            call InterpNI(NIG, Tij, Tijk, err)
+
+! TRANSFORMATION DES INTERPOLANTS
+            call evalBkNIGrad(NIG, Bk, err)
+
+! INTERPOLATION DU GRADIENT DE Tij EN TOUT POINT DE GAUSS
+          call InterpBkNIGrad
+     &         (
+     &          NIG, Tij, GradTijk, err
+     &         )
+
+! INTEGRATION PONDEREE
+            do k = 1, nbQuad3D
+               elVol   = Weight(k)*abs(Jac)
+               Vol     = Vol + elVol
+               TijHat(idum) = TijHat(idum) + elVol*Tijk(k)
+               GradTijHat(1,idum) = GradTijHat(1,idum) + 
+     &                              elVol*GradTijk(1,k)
+               GradTijHat(2,idum) = GradTijHat(2,idum) + 
+     &                              elVol*GradTijk(2,k)
+               GradTijHat(3,idum) = GradTijHat(3,idum) + 
+     &                              elVol*GradTijk(3,k)
+            enddo
+          enddo
+          TijHat(idum) = TijHat(idum)/Vol
+          GradTijHat(1,idum) = GradTijHat(1,idum)/Vol
+          GradTijHat(2,idum) = GradTijHat(2,idum)/Vol
+          GradTijHat(3,idum) = GradTijHat(3,idum)/Vol
+        enddo 
+      enddo 
+
+      deallocate(TijHatAvr)
+      nullify(TijHatAvr)
+
+! DESALLOCATION
+      if(associated(elVertInd)) deallocate(elVertInd)
+      if(associated(elNumbr))   deallocate(elNumbr)
+      if(associated(elVert))    deallocate(elVert)
+      if(associated(Tij))       deallocate(Tij)
+      if(associated(Tijk))      deallocate(Tijk)
+      if(associated(GradTijk))  deallocate(GradTijk)
+
+      call delNI(NIG,err)
+
+! DESTRUCTION REFERENCES RESTANTES
+      nullify(elVertInd)
+      nullify(elNumbr)
+      nullify(elVert)
+      nullify(Tij)
+      nullify(Tijk)
+      nullify(GradTijk)
+      nullify(Quad3D)
+      nullify(Weight)
+      nullify(nodePtr)
+      nullify(elList)
+
+      err = OK()
+      return
+      end subroutine TijReconstructionDL2P
+!======================================================================!
+!                                                                      !
+!======================================================================!   
+      subroutine GammaUReconstructionDL2P
+     &           (
+     &            QD, MD, ED, nbPhiU, SOL, dHat, err
+     &           )
+      implicit none 
+! ARGUMENT(S)
+      type(QuadratureData), intent(inout)             :: QD
+      type(MeshData), intent(in)                      :: MD
+      type(ElementData), intent(in)                   :: ED
+      integer, intent(in)                             :: nbPhiU
+      double precision, dimension(:), intent(in)      :: SOL
+      double precision, dimension(:), intent(inout)   :: dHat
+      integer, intent(out)                            :: err
+
+! VARIABLES
+      integer                                   :: n
+      integer                                   :: k
+      integer                                   :: l
+      integer                                   :: e
+      integer                                   :: i
+      integer                                   :: j
+      integer                                   :: nbQuad3D
+
+      integer                                   :: elNbVert
+      integer, dimension(:), pointer            :: elVertInd    =>NULL()
+      integer, dimension(:), pointer            :: elNumbr      =>NULL()
+      double precision, dimension(:,:), pointer :: elVert       =>NULL()
+      integer                                   :: nbGeoNode
+      integer, dimension(:), pointer            :: nodePtr      =>NULL()
+      integer, dimension(:), pointer            :: elList       =>NULL()
+
+      integer                                   :: ELDOF
+      type(NodalInterp)                         :: NIG1 
+      character(len=16)                         :: GPhiType1  
+      double precision, dimension(:), pointer   :: U            =>NULL() 
+      double precision, dimension(:,:,:),pointer:: GammaUk      =>NULL()
+
+      integer                                   :: nbNeighbor
+
+      double precision, dimension(:,:), pointer :: Quad3D       =>NULL()
+      double precision, dimension(:), pointer   :: Weight       =>NULL()
+      double precision                          :: jac
+
+      integer                                   :: idum
+      integer                                   :: offSet 
+      double precision                          :: elVol
+      double precision                          :: Vol
+
+      double precision, dimension(3,3)          :: Bk
+      character(len=5)                          :: Var
+
+! RECCUPERATION DE DONNEES SUR L'ELEMENT DE REFERENCE  
+      elNbVert = getElNbVert(ED,err)
+      ELDOF    = getVarNBELDOF(ED,'',err)
+      Var = 'U1'
+      GPhiType1 = getVarInterpType(ED,Var,err)
+
+! CONNECTION A LA TABLE DES POINT DE Quad3D
+      call getQuadPoint(QD, 3, Quad3D, err)
+      call getQuadWeight(QD, 3, Weight, err)
+      nbQuad3D = getQuadNbPoint(QD, 3, err)
+
+! RECUPERATION DE DONNEES DU MAILLAGE
+      nbGeoNode = getMeshNbGeoNode(MD,err)
+      call getMeshNodeElement(MD,nodePtr, elList, err)
+! ALLOCATION
+      allocate(elVertInd(elNbVert), stat=err)
+      if(err==0) allocate(elVert(3,elNbVert), stat=err)
+      if(err==0) allocate(elNumbr(ELDOF), stat=err)
+      if(err==0) allocate(U(ELDOF), stat=err)
+      if(err==0) allocate(GammaUk(3,3,nbQuad3D), stat=err)
+      
+      if(err == 0) call newNI(NIG1, Quad3D, nbQuad3D,GPhiType1,err)
+      if(err /= 0)then
+         err = MEMORY_ERR()
+         call WriteErrMessage(err, 'TensorReconstructionDL2P')
+         return
+      endif
+
+      do n = 1, nbGeoNode
+! ON TIENT COMPTE DE SA POSITION DANS TijHat
+        do j = 1, 6
+          offSet = (j-1)*nbGeoNode
+          idum = offSet + n 
+          dHat(idum)   = 0.0d0 
+        enddo 
+        Vol   = 0.0d0
+
+        do l = nodePtr(n), nodePtr(n+1) - 1
+          e = elList(l)
+! ON VA CHERCHER DE L'INFORMATION SUR L'ELEMENT COURANT
+          call getMeshElVertex(MD, e, elVert, err)
+          call getMeshElVertInd(MD, e, elVertInd, err)
+          call getMeshElNumbr(MD, e, elNumbr, err)
+
+! ON CALCUL LA MATRICE DE TRANSFORMATION DES DERIVEES
+          call BkMat(elVert, Bk, jac, err)
+
+! INITIALISATION DE LA PROJECTION
+! POUR GammaU
+! LES COEFFICIENTS 
+          i = 1
+          j = nbPhiU
+          call getElVarCoef(ED,'U1',elNumbr,SOL,U(i:j),err)
+        
+          i =   nbPhiU + 1
+          j = 2*nbPhiU
+          call getElVarCoef(ED,'U2',elNumbr,SOL,U(i:j),err)
+        
+          i = 2*nbPhiU + 1
+          j = 3*nbPhiU
+          call getElVarCoef(ED,'U3',elNumbr,SOL,U(i:j),err)
+
+! TRANSFORMATION DES INTERPOLANTS
+          call evalBkNIGrad(NIG1, Bk, err)
+
+! INTERPOLATION DE GAMMAU EN TOUT POINT DE GAUSS
+          call VectInterpBkNIGamma(NIG1, U, GammaUk,err)
+
+! INTEGRATION PONDEREE
+          do k = 1, nbQuad3D
+            elVol   = Weight(k)*abs(Jac)
+            Vol     = Vol + elVol
+            idum    =  n
+            dHat(idum) = dHat(idum) + elVol*GammaUk(1,1,k)
+            offSet = nbGeoNode
+            idum = offSet + n
+            dHat(idum) = dHat(idum) + elVol*GammaUk(1,2,k)
+            offSet = 2*nbGeoNode
+            idum = offSet + n
+            dHat(idum) = dHat(idum) + elVol*GammaUk(1,3,k)
+            offSet = 3*nbGeoNode
+            idum = offSet + n
+            dHat(idum) = dHat(idum) + elVol*GammaUk(2,2,k)
+            offSet = 4*nbGeoNode
+            idum = offSet + n
+            dHat(idum) = dHat(idum) + elVol*GammaUk(2,3,k)
+            offSet = 5*nbGeoNode
+            idum = offSet + n
+            dHat(idum) = dHat(idum) + elVol*GammaUk(3,3,k)
+          enddo
+        enddo 
+        idum    =  n
+        dHat(idum) = dHat(idum)/Vol
+        offSet = nbGeoNode
+        idum = offSet + n
+        dHat(idum) = dHat(idum)/Vol
+        offSet = 2*nbGeoNode
+        idum = offSet + n
+        dHat(idum) = dHat(idum)/Vol
+        offSet = 3*nbGeoNode
+        idum = offSet + n
+        dHat(idum) = dHat(idum)/Vol
+        offSet = 4*nbGeoNode
+        idum = offSet + n
+        dHat(idum) = dHat(idum)/Vol
+        offSet = 5*nbGeoNode
+        idum = offSet + n
+        dHat(idum) = dHat(idum)/Vol
+      enddo
+
+! DESALLOCATION
+      if(associated(elVertInd)) deallocate(elVertInd)
+      if(associated(elNumbr))   deallocate(elNumbr)
+      if(associated(elVert))    deallocate(elVert)
+      if(associated(U))         deallocate(U)
+      if(associated(GammaUk))   deallocate(GammaUk)
+
+      call delNI(NIG1,err)
+
+! DESTRUCTION REFERENCES RESTANTES
+      nullify(elVertInd)
+      nullify(elNumbr)
+      nullify(elVert)
+      nullify(U)
+      nullify(GammaUk)
+      nullify(Quad3D)
+      nullify(Weight)
+      nullify(nodePtr)
+      nullify(elList)
+
+      err = OK()
+      return
+      end subroutine GammaUReconstructionDL2P
+!======================================================================!
+!                                                                      !
+!======================================================================!     
+      subroutine BuildProjectionGlbP1Mat
+     &           (
+     &            SD, MD, ED, P1Mat, err
+     &           )
+      implicit none 
+! ARGUMENT(S)
+      type(SharedData), intent(inout)                 :: SD
+      type(MeshData), intent(in)                      :: MD
+      type(ElementData), intent(in)                   :: ED
+      type(Matrix), intent(inout)                     :: P1Mat
+      integer, intent(out)                            :: err
+
+! VARIABLES
+      integer                                         :: e 
+      integer                                         :: i
+      integer                                         :: k 
+      integer                                         :: m  
+      integer                                         :: n
+      integer                                         :: nbElement
+      integer                                         :: nbQuad3D
+      integer                                         :: numi
+      integer                                         :: numj
+      double precision                                :: jac
+      double precision, dimension(4,4)                :: Mat
+      double precision, dimension(4,4)                :: elMat
+      double precision, dimension(4)                  :: W
+
+! ACQUISITION DES DONNEES
+      nbElement = getMeshNbElement(MD, err)
+      call getNI(SD%P1NI, SD%PhiP1, err)
+! CONSTRUCTION DE LA MATRICE LOCALE 
+      do n = 1, 4
+        call DZEROS(4, W(1:4))
+        do k = 1, SD%nbQuad3D
+          W(1:4) = W(1:4) + SD%PhiP1(n,k)*
+     &        SD%PhiP1(1:4,k)*SD%weight3D(k)
+        enddo
+        Mat(1:4, n) = W(1:4)
+      enddo
+  
+  ! NOTE : PUISQU'ON UTILISE UN P1, LA NUMEROTATION QU'ON PREND
+!        EST LES QUATRES PREMIERES VALEURS DANS LA TABLE DE 
+!        CONNECTIVITE : IL S'AGIT DE LA NUMEROTATION DES 
+!        SOMMETS. 
+      call zerosMat(P1Mat)
+      do e = 1, nbElement
+        call getMeshElVertex(SD%MD,e,SD%elVert,err)
+        call getMeshElVertInd(SD%MD,e,SD%elVertInd,err)
+! ACQUISITION DU JACOBIEN
+        call BkMat(SD%elVert, SD%Bk, jac, err)
+        do n = 1, 4
+          elMat(n,1:4) = Mat(n,1:4)*jac
+        enddo 
+! INSERTION DANS LA MATRICE GLOBALE
+        do m = 1, 4
+          numi = SD%elVertInd(m)
+            do n = 1, 4
+              numj = SD%elVertInd(n)
+                call addMat
+     &               (
+     &                P1Mat, numi, numj, elMat(m,n), err
+     &               )
+                if(err /= OK()) STOP 
+            enddo
+        enddo
+      enddo
+
+      err = OK()
+      return
+      end subroutine BuildProjectionGlbP1Mat
+!======================================================================!
+!                                                                      !
+!======================================================================!        
+      subroutine TijProjectionGlbP1
+     &           (
+     &            SD, MD, ED, FD, SOL, P1Mat, P1RHS, P1SOL, TijHat, err
+     &           )
+      implicit none 
+! ARGUMENT(S)
+      type(SharedData), intent(inout)                 :: SD
+      type(MeshData), intent(in)                      :: MD
+      type(ElementData), intent(in)                   :: ED
+      type(FluidDynData), intent(inout)               :: FD
+      double precision, dimension(:), intent(in)      :: SOL
+      type(Matrix), intent(inout)                     :: P1Mat
+      double precision, dimension(:), intent(inout)   :: P1RHS
+      double precision, dimension(:), intent(inout)   :: P1SOL 
+      double precision, dimension(:), intent(inout)   :: TijHat
+      integer, intent(out)                            :: err
+
+! VARIABLES
+      integer                                         :: e 
+      integer                                         :: i 
+      integer                                         :: j
+      integer                                         :: k 
+      integer                                         :: n 
+      integer                                         :: idum 
+      integer                                         :: nbElement
+      integer                                         :: nbGeonode
+      double precision                                :: jac 
+
+! ACQUISITION DES DONNEES
+      nbElement = getMeshNbElement(MD, err) 
+      call getNI(SD%P1NI, SD%PhiP1, err)  
+      nbGeoNode = getMeshNbGeoNode(MD,err)
+      call DZEROS(6*nbGeonode, P1RHS)
+
+! CONSTRUCTION DU MEMBRE DE DROITE
+      do e = 1, nbElement
+        call getMeshElVertex(MD,e,SD%elVert,err)
+        call getMeshElVertInd(MD,e,SD%elVertInd,err)
+        call getMeshElNumbr(MD, e, SD%elNumbr, err)
+
+! ACQUISITION DU JACOBIEN
+        call BkMat(SD%elVert, SD%Bk, jac, err)
+
+! LES COEFFICIENTS 
+        i = 1
+        j = FD%nbPhiTij
+        call getElVarCoef(
+     &                     SD%ED, 'T11', SD%elNumbr, SOL,
+     &                     FD%Tij(1,1,i:j), err
+     &                   )
+         
+        call getElVarCoef(
+     &                     SD%ED, 'T12',  SD%elNumbr, SOL,
+     &                     FD%Tij(1,2,i:j),err
+     &                   )
+         
+        call getElVarCoef(
+     &                     SD%ED, 'T13', SD%elNumbr, SOL,
+     &                     FD%Tij(1,3,i:j),err
+     &                   )
+
+        call getElVarCoef(
+     &                     SD%ED, 'T22', SD%elNumbr, SOL, 
+     &                     FD%Tij(2,2,i:j),err
+     &                   )
+
+        call getElVarCoef(
+     &                     SD%ED, 'T23', SD%elNumbr, SOL, 
+     &                     FD%Tij(2,3,i:j),err
+     &                   )
+
+        call getElVarCoef(
+     &                     SD%ED, 'T33', SD%elNumbr, SOL,
+     &                     FD%Tij(3,3,i:j),err
+     &                   )
+
+! PAR SYMETRIE
+        FD%Tij(2,1,i:j) = FD%Tij(1,2,i:j)
+        FD%Tij(3,1,i:j) = FD%Tij(1,3,i:j)
+        FD%Tij(3,2,i:j) = FD%Tij(2,3,i:j)
+
+! INTERPOLATION DE Tij EN TOUT POINT DE GAUSS
+        call TensInterpNI(FD%TijNI, FD%Tij, FD%Tijk, err)
+
+        do n = 1, 4
+          do k = 1, SD%nbQuad3D
+! COMPOSANTE Gamma(1,1)
+            idum    =  SD%elVertInd(n)
+            P1RHS(idum) = P1RHS(idum) + 
+     &         FD%Tijk(1,1,k)*SD%PhiP1(n,k)*SD%weight3D(k)*jac
+
+! COMPOSANTE Gamma(1,2)
+            idum    =  SD%elVertInd(n) + nbGeonode
+            P1RHS(idum) = P1RHS(idum) + 
+     &         FD%Tijk(1,2,k)*SD%PhiP1(n,k)*SD%weight3D(k)*jac
+
+! COMPOSANTE Gamma(1,3)
+            idum    =  SD%elVertInd(n) + 2*nbGeonode
+            P1RHS(idum) = P1RHS(idum) + 
+     &         FD%Tijk(1,3,k)*SD%PhiP1(n,k)*SD%weight3D(k)*jac
+
+! COMPOSANTE Gamma(2,2)
+            idum    =  SD%elVertInd(n) + 3*nbGeonode
+            P1RHS(idum) = P1RHS(idum) + 
+     &         FD%Tijk(2,2,k)*SD%PhiP1(n,k)*SD%weight3D(k)*jac
+
+! COMPOSANTE Gamma(2,3)
+            idum    =  SD%elVertInd(n) + 4*nbGeonode
+            P1RHS(idum) = P1RHS(idum) + 
+     &         FD%Tijk(2,3,k)*SD%PhiP1(n,k)*SD%weight3D(k)*jac
+
+! COMPOSANTE Gamma(3,3)
+            idum    =  SD%elVertInd(n) + 5*nbGeonode
+            P1RHS(idum) = P1RHS(idum) + 
+     &         FD%Tijk(3,3,k)*SD%PhiP1(n,k)*SD%weight3D(k)*jac
+          enddo 
+        enddo 
+      enddo
+
+! RESOLUTION DU SYSTEME 
+      do k = 1, 6
+        i = 1 + (k-1)*nbGeonode
+        j = k*nbGeonode
+            
+        call DZEROS(nbGeonode, P1Sol)
+        call DirectSolve(P1Mat, P1Sol, P1RHS(i:j), 'PDS', err)
+
+! INSERTION DANS dHat
+        TijHat(i:j) = P1Sol
+      enddo 
+
+
+      err = OK()
+      return
+      end subroutine TijProjectionGlbP1
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine GammaUProjectionGlbP1
+     &           (
+     &            SD, MD, ED, FD, SOL, dHat, P1Mat, P1RHS, P1Sol, err
+     &           )
+      implicit none 
+! ARGUMENT(S)
+      type(SharedData), intent(inout)                 :: SD
+      type(MeshData), intent(in)                      :: MD
+      type(ElementData), intent(in)                   :: ED
+      type(FluidDynData), intent(inout)               :: FD
+      double precision, dimension(:), intent(in)      :: SOL
+      double precision, dimension(:), intent(inout)   :: dHat
+      type(Matrix), intent(inout)                     :: P1Mat
+      double precision, dimension(:), intent(inout)   :: P1RHS
+      double precision, dimension(:), intent(inout)   :: P1Sol
+      integer, intent(out)                            :: err
+
+! VARIABLES
+      integer                                         :: e 
+      integer                                         :: i 
+      integer                                         :: j
+      integer                                         :: k 
+      integer                                         :: n 
+      integer                                         :: idum 
+      integer                                         :: nbElement
+      integer                                         :: nbGeonode
+      double precision                                :: jac 
+
+! ACQUISITION DES DONNEES
+      nbElement = getMeshNbElement(MD, err) 
+      call getNI(SD%P1NI, SD%PhiP1, err)  
+      nbGeoNode = getMeshNbGeoNode(MD,err)
+      call DZEROS(6*nbGeonode, P1RHS)
+
+! CONSTRUCTION DU MEMBRE DE DROITE
+      do e = 1, nbElement
+        call getMeshElVertex(MD,e,SD%elVert,err)
+        call getMeshElVertInd(MD,e,SD%elVertInd,err)
+        call getMeshElNumbr(MD, e, SD%elNumbr, err)
+
+! ACQUISITION DU JACOBIEN
+        call BkMat(SD%elVert, SD%Bk, jac, err)
+! LES COEFFICIENTS 
+        i = 1
+        j = FD%nbPhiU
+        call getElVarCoef(ED,'U1',SD%elNumbr,SOL,FD%U(i:j),err)
+        
+        i =   FD%nbPhiU + 1
+        j = 2*FD%nbPhiU
+        call getElVarCoef(ED,'U2',SD%elNumbr,SOL,FD%U(i:j),err)
+       
+        i = 2*FD%nbPhiU + 1
+        j = 3*FD%nbPhiU
+        call getElVarCoef(ED,'U3',SD%elNumbr,SOL,FD%U(i:j),err)
+
+! TRANSFORMATION DES INTERPOLANTS
+        call evalBkNIGrad(FD%UNI, SD%Bk, err)
+! INTERPOLATION DE GAMMAU EN TOUT POINT DE GAUSS
+        call VectInterpBkNIGamma(FD%UNI, FD%U, FD%GammaUk,err)
+        do n = 1, 4
+          do k = 1, SD%nbQuad3D
+! COMPOSANTE Gamma(1,1)
+            idum    =  SD%elVertInd(n)
+            P1RHS(idum) = P1RHS(idum) + 
+     &         FD%GammaUk(1,1,k)*SD%PhiP1(n,k)*SD%weight3D(k)*jac
+
+! COMPOSANTE Gamma(1,2)
+            idum    =  SD%elVertInd(n) + nbGeonode
+            P1RHS(idum) = P1RHS(idum) + 
+     &         FD%GammaUk(1,2,k)*SD%PhiP1(n,k)*SD%weight3D(k)*jac
+
+! COMPOSANTE Gamma(1,3)
+            idum    =  SD%elVertInd(n) + 2*nbGeonode
+            P1RHS(idum) = P1RHS(idum) + 
+     &         FD%GammaUk(1,3,k)*SD%PhiP1(n,k)*SD%weight3D(k)*jac
+
+! COMPOSANTE Gamma(2,2)
+            idum    =  SD%elVertInd(n) + 3*nbGeonode
+            P1RHS(idum) = P1RHS(idum) + 
+     &         FD%GammaUk(2,2,k)*SD%PhiP1(n,k)*SD%weight3D(k)*jac
+
+! COMPOSANTE Gamma(2,3)
+            idum    =  SD%elVertInd(n) + 4*nbGeonode
+            P1RHS(idum) = P1RHS(idum) + 
+     &         FD%GammaUk(2,3,k)*SD%PhiP1(n,k)*SD%weight3D(k)*jac
+
+! COMPOSANTE Gamma(3,3)
+            idum    =  SD%elVertInd(n) + 5*nbGeonode
+            P1RHS(idum) = P1RHS(idum) + 
+     &         FD%GammaUk(3,3,k)*SD%PhiP1(n,k)*SD%weight3D(k)*jac
+          enddo 
+        enddo 
+      enddo
+
+! RESOLUTION DU SYSTEME 
+      do k = 1, 6
+        i = 1 + (k-1)*nbGeonode
+        j = k*nbGeonode
+            
+        call DZEROS(nbGeonode, P1Sol)
+        call DirectSolve(P1Mat, P1Sol, P1RHS(i:j), 'PDS', err)
+
+! INSERTION DANS dHat
+        dHat(i:j) = P1Sol
+      enddo 
+
+
+      err = OK()
+      return
+      end subroutine GammaUProjectionGlbP1
+!======================================================================!
+!                                                                      !
+!======================================================================!    
+      subroutine computeElSij2Tij( SD, FD, A, err )
+      implicit none 
+! ARGUMENT(S)
+      type(SharedData), intent(inout)                 :: SD
+      type(FluidDynData), intent(inout)               :: FD
+      double precision, intent(in)                    :: A 
+      integer, intent(out)                            :: err  
+
+! VARIABLES
+      integer                                         :: i 
+      integer                                         :: j
+      integer                                         :: k 
+      integer                                         :: l 
+      integer                                         :: n 
+      integer                                         :: idum 
+      integer                                         :: FINDEX       
+      integer                                         :: LINDEX      
+      integer                                         :: CINDEX  
+      double precision                                :: jac 
+      double precision, dimension(3,3)                :: Cij
+      double precision, dimension(3,3)                :: Tij 
+      double precision, dimension(3,3)                :: MEVect
+      double precision, dimension(3)                  :: EVal
+      double precision, dimension(3,3)                :: MEVal
+      double precision, dimension(10,10)              :: MW 
+      character(len=8)                                :: var 
+
+! CONSTRUCTION DU MEMBRE DE DROITE ET DE LA MATRICE DE PROJECTION
+
+! ATTENTION : ON NE CONSIDERE PAS LE JACOBIEN 3D PUISQUE ANALYTIQUEMENT
+!             IL SE SIMPLIFIE
+  
+        call DZEROS(6*FD%nbPhiTij, SD%elRHS(1:6*FD%nbPhiTij))
+        do i = 1, FD%nbPhiTij
+          call DZEROS(FD%nbPhiTij, SD%elMAT(1:FD%nbPhiTij,i))
+        enddo
+
+        do n = 1, FD%nbPhiTij
+
+          do k = 1, SD%nbQuad3D
+
+            if(FD%lambdak(k,1)==0.0d0)then
+              
+              do i = 1, 3
+                call DZEROS(3, Tij(1:3,i)) 
+              enddo 
+
+            else
+            
+! CALCUL DES VALEURS PROPRES ET VECTEURS PROPRES 
+              MEVect(1:3,1:3) = FD%Sijk(1:3,1:3,k) 
+
+              call DSYEV
+     &        (
+     &        'V', 'U', 3, MEVect(1:3,1:3), 3, EVal(1:3), 
+     &         MW(1:10,1:10), 10, err
+     &        )
+
+              if(err/=0)then
+                err = FAILURE()
+                call WriteErrMessage(err,'computeSij2Tij')
+                return
+              endif
+
+              do i = 1, 3
+                call DZEROS(3,MEVal(1:3,i))
+                MEVal(i,i) = exp(EVal(i))
+              enddo 
+
+
+! CALCUL DE Cij A CHAQUE POINT DE GAUSS
+
+! CALCUL DE M1*M3 = R*log(V)
+              call DGEMM
+     &        (
+     &        'N', 'N', 3, 3, 3, 1.0d0, MEVect, 3, MEVal, 3,  
+     &        0.0d0, MW(1:3,1:3), 3
+     &        )
+
+! CALCUL DE M2*M1 = R*log(V)*R^t 
+              call DGEMM
+     &        (
+     &        'N', 'T', 3, 3, 3, 1.0d0, MW(1:3,1:3), 3, MEVect, 
+     &        3, 0.0d0, Cij, 3 
+     &        )               
+
+! CALCUL DE Tij AU POINT DE GAUSS 
+              do i = 1, 3
+                call DZEROS(3, Tij(1:3,i))
+                Tij(i,i) = 1.0d0 
+              enddo 
+
+              Tij(1:3,1:3) = A*FD%etak(k,1)/FD%lambdak(k,1)*
+     &         ( Cij(1:3,1:3) - Tij(1:3,1:3) )    
+     
+            endif 
+            
+! CONSTRUCTION DU RESIDU
+! COMPOSANTE T_11              
+            FINDEX = 1
+            LINDEX = FD%nbPhiTij
+            CINDEX = n            
+            
+            SD%elMAT(FINDEX:LINDEX,CINDEX) = 
+     &      SD%elMAT(FINDEX:LINDEX,CINDEX) +
+     &      FD%PhiTij(n,k)*SD%Weight3D(k)*
+     &      FD%PhiTij(1:FD%nbPhiTij,k)
+            
+            SD%elRHS(CINDEX) =
+     &      SD%elRHS(CINDEX) +
+     &      Tij(1,1)*SD%Weight3D(k)*FD%PhiTij(n,k)
+
+! COMPOSANTE T_12
+            FINDEX = FD%nbPhiTij + 1
+            LINDEX = 2*FD%nbPhiTij
+            CINDEX = FD%nbPhiTij + n      
+            
+            SD%elRHS(CINDEX) =
+     &      SD%elRHS(CINDEX) +
+     &      Tij(1,2)*SD%Weight3D(k)*FD%PhiTij(n,k)
+
+! COMPOSANTE T_13
+            FINDEX = 2*FD%nbPhiTij + 1
+            LINDEX = 3*FD%nbPhiTij
+            CINDEX = 2*FD%nbPhiTij + n    
+            
+            SD%elRHS(CINDEX) =
+     &      SD%elRHS(CINDEX) +
+     &      Tij(1,3)*SD%Weight3D(k)*FD%PhiTij(n,k)
+
+! COMPOSANTE T_22
+            FINDEX = 3*FD%nbPhiTij + 1
+            LINDEX = 4*FD%nbPhiTij
+            CINDEX = 3*FD%nbPhiTij + n     
+            
+            SD%elRHS(CINDEX) =
+     &      SD%elRHS(CINDEX) +
+     &      Tij(2,2)*SD%Weight3D(k)*FD%PhiTij(n,k)
+
+! COMPOSANTE T_23
+            FINDEX = 4*FD%nbPhiTij + 1
+            LINDEX = 5*FD%nbPhiTij
+            CINDEX = 4*FD%nbPhiTij + n   
+            
+            SD%elRHS(CINDEX) =
+     &      SD%elRHS(CINDEX) +
+     &      Tij(2,3)*SD%Weight3D(k)*FD%PhiTij(n,k)
+
+! COMPOSANTE T_33
+            FINDEX = 5*FD%nbPhiTij + 1
+            LINDEX = 6*FD%nbPhiTij
+            CINDEX = 5*FD%nbPhiTij + n   
+            
+            SD%elRHS(CINDEX) =
+     &      SD%elRHS(CINDEX) +
+     &      Tij(3,3)*SD%Weight3D(k)*FD%PhiTij(n,k)
+          enddo     
+
+        enddo 
+ 
+! RESOLUTION 
+! PUISQUE LA MATRICE DE PROJECTION NE CHANGE PAS, ON RESOUT
+! 6 SYSTEMES 4x4 ou 10x10 : C'EST MOINS COUTEUX QU'UN  
+! SYSTEME 24x24 ou 60x60
+
+! PUISQUE LE DGSolveMat DETRUIT LA MATRICE D'ORIGINE, ON LA 
+! COPIE
+        i = FD%nbPhiTij + 1 
+        j = 2*FD%nbPhiTij 
+        SD%elMAT(i:j,i:j) = SD%elMat(1:FD%nbPhiTij,1:FD%nbPhiTij)
+        
+        do l = 1, 6
+          FINDEX = (l-1)*FD%nbPhiTij + 1
+          LINDEX = l*FD%nbPhiTij
+
+          SD%elMAT(1:FD%nbPhiTij,1:FD%nbPhiTij) = SD%elMAT(i:j,i:j)
+          call DGSolveMat
+     &       (
+     &       SD%FaceDW(1,1:FD%nbPhiTij), 
+     &       SD%FaceDW(2,1:FD%nbPhiTij), 
+     &       SD%elMAT(1:FD%nbPhiTij,1:FD%nbPhiTij), 
+     &       SD%elRHS(FINDEX:LINDEX), 
+     &       SD%FaceDW(3,FINDEX:LINDEX), 
+     &       SD%FaceDW(4,1:FD%nbPhiTij),
+     &       SD%FaceDW(5,1:FD%nbPhiTij), FD%nbPhiTij, 10, 
+     &       1.0d-8, err
+     &       )
+        enddo 
+
+! ACTUALISE LA SOLUTION
+! T11 
+          i = 1
+          j = FD%nbPhiTij
+          FD%Tij(1,1,1:FD%nbPhiTij) = SD%FaceDW(3,i:j)
+! T12
+          i = FD%nbPhiTij+1
+          j = 2*FD%nbPhiTij
+          FD%Tij(1,2,1:FD%nbPhiTij) = SD%FaceDW(3,i:j)
+! T13
+          i = 2*FD%nbPhiTij+1
+          j = 3*FD%nbPhiTij
+          FD%Tij(1,3,1:FD%nbPhiTij) = SD%FaceDW(3,i:j)
+! T22
+          i = 3*FD%nbPhiTij+1
+          j = 4*FD%nbPhiTij
+          FD%Tij(2,2,1:FD%nbPhiTij) = SD%FaceDW(3,i:j)
+! T23
+          i = 4*FD%nbPhiTij+1
+          j = 5*FD%nbPhiTij
+          FD%Tij(2,3,1:FD%nbPhiTij) = SD%FaceDW(3,i:j)
+! T33
+          i = 5*FD%nbPhiTij+1
+          j = 6*FD%nbPhiTij
+          FD%Tij(3,3,1:FD%nbPhiTij) = SD%FaceDW(3,i:j)
+            
+
+      end subroutine computeElSij2Tij
 !======================================================================!
 !                                                                      !
 !======================================================================! 
