@@ -3039,7 +3039,7 @@
 ! VERIFICATION
       if(.not. NI%INITIALIZED)then
          err = FAILURE()
-         message = 'Interpolant nodal non itialise.'
+         message = 'Interpolant nodal non initialise.'
          call WriteErrMessage(err, from, message)
          return
       endif  

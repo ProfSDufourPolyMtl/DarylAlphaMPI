@@ -835,6 +835,7 @@
       deallocate(SD%BndFace);          nullify(SD%BndFace)
       deallocate(SD%InflowFace);       nullify(SD%InflowFace)
       deallocate(SD%FaceDW);           nullify(SD%FaceDW)
+      deallocate(SD%FaceIW);           nullify(SD%FaceIW)
       deallocate(SD%FaceDDLNeighb);    nullify(SD%FaceDDLNeighb)
       deallocate(SD%DSEND_BUF);        nullify(SD%DSEND_BUF)
       deallocate(SD%DRECV_BUF);        nullify(SD%DRECV_BUF)
@@ -4513,7 +4514,7 @@
 
       endif  
 
-      if(SD%Stokes .and. FD%Viscoel)then
+      if(SD%Stokes .and. FD%Viscoel .and. FD%isDVESS)then
 ! PROJECTION DU TENSEUR DU TAUX DE DEFORMATION
         do i = 1, elNbVert
 ! POUR COMPOSANTE (1,1)
@@ -4853,54 +4854,42 @@
 
       ISO = getPseudoConcISO()
 
-! STABILISATION         
-      if(MP%FD%isDVESS)then
+! STABILISATION
+      if(MP%FD%Viscoel)then          
+        if(MP%FD%isDVESS)then
 
-        if(MP%FD%isBuildP1Mat)then
-          call BuildProjectionGlbP1Mat
+          if(MP%FD%isBuildP1Mat)then
+            call BuildProjectionGlbP1Mat
      &           (
      &            MP%SD, MP%SD%MD, MP%SD%ED, MP%FD%P1Mat, err
      &           )
-          MP%FD%isBuildP1Mat = .false.
-        endif 
-        call GammaUProjectionGlbP1
+            MP%FD%isBuildP1Mat = .false.
+          endif 
+          call GammaUProjectionGlbP1
      &           (
      &            MP%SD, MP%SD%MD, MP%SD%ED, MP%FD, SOL, 
      &            MP%FD%dStar, MP%FD%P1Mat, MP%FD%P1RHS, 
      &            MP%FD%P1Sol, err
      &           )
 
-!         nbGeoNode = getMeshNbGeoNode(MP%SD%MD,err)
-!         do k = 1, 6
-!           i = 1 + (k-1)*nbGeonode
-!           j = k*nbGeonode
-!           MP%FD%dStar(i:j) = MP%FD%P1Sol(i:j)
-!         enddo 
+        endif
 
-      endif
-
-      if(MP%FD%StabLC)then 
-        if(MP%FD%isBuildP1Mat)then
-          call BuildProjectionGlbP1Mat
+        if(MP%FD%StabLC)then 
+          if(MP%FD%isBuildP1Mat)then
+            call BuildProjectionGlbP1Mat
      &           (
      &            MP%SD, MP%SD%MD, MP%SD%ED, MP%FD%P1Mat, err
      &           )
               MP%FD%isBuildP1Mat = .false.
-        endif 
-        call TijProjectionGlbP1
+          endif 
+          call TijProjectionGlbP1
      &           (
      &            MP%SD, MP%SD%MD, MP%SD%ED, MP%FD, SOL, 
      &            MP%FD%P1Mat, MP%FD%P1RHS, MP%FD%P1Sol, 
      &            MP%FD%TijStar, err
      &           )
 
-! ON REMPLIT TijStar
-!         nbGeoNode = getMeshNbGeoNode(MP%SD%MD,err)
-!         do k = 1, 6
-!           i = 1 + (k-1)*nbGeonode
-!           j = k*nbGeonode
-!           MP%FD%TijStar(i:j) = MP%FD%P1Sol(i:j)
-!         enddo 
+        endif
       endif
 
 ! ASSEMBLAGE
@@ -8212,14 +8201,14 @@ CONTRAITES DE COURRANTS
      &              FD%nbPhiTij, TR%FHat, idum, FD%lambdaCoeff
      &             ) 
 
-              do i = 1, SD%elNbFace 
+              do i = 1, SD%elNbFace  
                 call evalNI
      &               (
-     &              TR%FNI2D, TR%phiF2D(i,1:TR%nbPhiF,1:SD%nbQuad2D), 
+     &              TR%FNI2D, SD%FaceQuad2D(i,1:3,1:SD%nbQuad2D), 
      &              SD%nbQuad2D, err
      &               ) 
 
-                do j = 1, SD%nbFluid 
+                do j = 1, MAX(SD%nbFluid - 1,1)
                   call InterpNI
      &                 (
      &                TR%FNI2D, TR%FHat(:,j), TR%FHatk(:,j), err
@@ -8644,14 +8633,14 @@ CONTRAITES DE COURRANTS
      &            SD%nbQuad3D, TR%FHatk, idum, FD%valphak
      &           )
 
-              do i = 1, SD%elNbFace 
+              do i = 1, SD%elNbFace  
                 call evalNI
-     &             (
-     &              TR%FNI2D, TR%phiF2D(i,1:TR%nbPhiF,1:SD%nbQuad2D), 
+     &               (
+     &              TR%FNI2D, SD%FaceQuad2D(i,1:3,1:SD%nbQuad2D), 
      &              SD%nbQuad2D, err
-     &             ) 
+     &               ) 
 
-                do j = 1, SD%nbFluid 
+                do j = 1, MAX(SD%nbFluid - 1,1)
                   call InterpNI
      &               (
      &                TR%FNI2D, TR%FHat(:,j), TR%FHatk(:,j), err
@@ -8854,11 +8843,12 @@ CONTRAITES DE COURRANTS
 ! DEALLOCATION/NULLIFY
       nullify(Neighbor)
       nullify(TagFace)
+      nullify(elFaceGraph)
+      nullify(Phi2D)
       nullify(SD)
       nullify(FD)
       nullify(TR)
       nullify(PM)
-      nullify(elFaceGraph)
 
       end subroutine DGElSolveur
 !======================================================================!
@@ -10889,7 +10879,7 @@ CONTRAITES DE COURRANTS
 
               Tij(1:3,1:3) = A*FD%etak(k,1)/FD%lambdak(k,1)*
      &         ( Cij(1:3,1:3) - Tij(1:3,1:3) )    
-     
+
             endif 
             
 ! CONSTRUCTION DU RESIDU

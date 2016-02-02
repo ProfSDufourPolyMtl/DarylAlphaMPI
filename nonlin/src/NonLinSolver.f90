@@ -2027,8 +2027,8 @@
       message = ''
 
 !     DEBUG
-      call computeError(NLS%MP, NLS%DSEND_BUF, NLS%DRECV_BUF, 
-     &               NLS%SOL(1)%DP, err)
+!       call computeError(NLS%MP, NLS%DSEND_BUF, NLS%DRECV_BUF, 
+!      &               NLS%SOL(1)%DP, err)
 
       call WriteSolution
      &   (

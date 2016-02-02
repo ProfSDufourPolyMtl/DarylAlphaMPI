@@ -45,10 +45,10 @@ La distance entre les iter_00 est 0.0.
 La distance entre les iter_01 est 2.10298983379e-13.
 
 Problem test : hyperUnstdDG
-La distance entre les iter_0 est 4.90673362099e-14.
-La distance entre les iter_1 est 2.34842145391e-12.
-La distance entre les iter_2 est 2.15557357694e-06.
-La distance entre les iter_3 est 3.65047330969e-06.
+La distance entre les iter_0 est 0.0.
+La distance entre les iter_1 est 0.0.
+La distance entre les iter_2 est 0.0.
+La distance entre les iter_3 est 0.0.
 
 Problem test : darcy
 La distance entre les iter_00 est 1.26959333694e-17.
@@ -80,7 +80,7 @@ La distance entre les iter_01 est 5.28128370836e-11.
 
 Problem test : laplace
 La distance entre les iter_0 est 0.0.
-La distance entre les iter_1 est 5.1573501446e-09.
+La distance entre les iter_1 est 0.0.
 
 Problem test : poisVisco
 La distance entre les iter_00 est 0.0.
