@@ -68,8 +68,8 @@ def DarylTestMain():
 	NSProblem     = ['poisplan', 'poisplan_debit', 'stokesXMini', 'stokesXP2PP1', 'stokesYP1PP0', 'stokesZP2P1']#'poisplan_heat']
 	NSEquation    = ['problem' , 'problem'       , 'problem'    , 'problem'     , 'problem'     , 'problem'    ]
 	
-	HTProblem     = []#['heat'   , 'heatUnstdDiff', 'heatConvect']#, 'boussNatConv']
-	HTEquation    = []#['problem', 'problem'      , 'problem'    ]#, 'problem'     ]
+	HTProblem     = ['heat'   , 'heatUnstdDiff', 'heatConvect']#, 'boussNatConv']
+	HTEquation    = ['problem', 'problem'      , 'problem'    ]#, 'problem'     ]
 
 	TRProblem     = ['hyperConvect', 'hyperMass', 'hyperUnstd', 'hyperConvectDG', 'hyperMassDG', 'hyperUnstdDG']
 	TREquation    = ['problem'     , 'problem'  , 'problem'    ,'problem'        , 'problem'    , 'problem']
@@ -77,8 +77,8 @@ def DarylTestMain():
 	PMProblem     = ['darcy'    , 'darcyTransport']
 	PMEquation    = ['problem'  , 'problem'       ]
 	
-	MXProblem     = ['maxwell']#, 'ampere' , 'ampere_current']
-	MXEquation    = ['problem']#, 'problem', 'problem'   ]
+	MXProblem     = ['maxwell', 'maxwellDGP1P1', 'maxwellDGP2P1', 'maxwellDGP2P2']#, 'ampere' , 'ampere_current']
+	MXEquation    = ['problem', 'problem'      , 'problem'      , 'problem'      ]#, 'problem', 'problem'   ]
 	
 	MixedProblem  = ['pois2fluids', 'pois2fluidsDG', 'pois3fluids', 'pois3fluidsDG', 'laplace', 'poisVisco', 'poisViscoDG', 'poisViscoUnstdDG', 'laplaceVN', 'laplaceVNConfLog', 'poisViscoDGConfLog']#['hartmann', 'laplace']
 	MixedEquation = ['problem'    , 'problem'      , 'problem'    , 'problem'      , 'problem', 'problem'  , 'problem'    , 'problem'		  , 'problem'  , 'problem'		   , 'problem'           ]#['problem' , 'problem']

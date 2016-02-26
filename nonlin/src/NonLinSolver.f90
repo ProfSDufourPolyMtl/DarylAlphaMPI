@@ -232,6 +232,8 @@
       logical                                      :: EMMixed
       logical                                      :: EMRegul
       double precision                             :: EMeps
+      logical                                      :: EMDG 
+      character(len=8)                             :: EMDGElType 
 
       logical                                      :: Darcy 
       character(len=8)                             :: PMElType 
@@ -280,6 +282,7 @@
       integer                                      :: nbElTag
       double precision                             :: ddum
       integer                                      :: idum 
+      logical                                      :: ldum 
       integer                                      :: i
       integer                                      :: ProjDim
       integer                                      :: rank
@@ -331,8 +334,8 @@
      &  HTViscDiss, HTJoule, HTExtForce, Transport, TRElType, 
      &  TRExtForce, TRMasse, TRSUPG, TRDG, TRDGSL, TRDGSLType, TReps, 
      &  TRFDIFFTOL, TRrecovery, TRnbFluid, Maxwell, EMElType, EMOhm,  
-     &  EMExtForce, EMMixed, EMRegul, EMeps, Darcy, PMElType, 
-     &  PMExtForce, Turbulence, TurbViscModel, 
+     &  EMExtForce, EMMixed, EMRegul, EMeps, EMDG, EMDGElType, Darcy, 
+     &  PMElType, PMExtForce, Turbulence, TurbViscModel, 
      &  TurbViscCS, TurbViscDelta, Unsteady, TimeScheme, maxTimeStep, 
      &  order, adapt, dtMax, dtMin, dtRtol, dtAtol, solver, krylov, 
      &  pkrylov, LPrecond, LPType, RPrecond, RPType, reordering, Maxfil, 
@@ -383,8 +386,8 @@
      &  (
      &  NLS%ED, Stokes, FDElType, FDViscoel, FDVEDG, VEElType, 
      &  isConfLog, Heat, HTElType, Transport, TRDG, TRnbFluid, 
-     &  TRElType, Maxwell, EMElType, EMMixed, Darcy, PMElType, 
-     &  err
+     &  TRElType, Maxwell, EMElType, EMMixed, EMDG, EMDGElType, 
+     &  Darcy, PMElType, err
      &  )
       if(err /= 0) stop
       
@@ -403,8 +406,8 @@
       endif
 
       NLS%DG = .false.
-      if(FDViscoel .or. Transport)then 
-        if(TRDG .or. FDVEDG) NLS%DG = .true.
+      if(FDViscoel .or. Transport .or. Maxwell)then 
+        if(TRDG .or. FDVEDG .or. EMDG) NLS%DG = .true.
       endif 
 
       call meshInitialize(NLS%MD, NLS%ED, NLS%QD, NLS%DG, err)
@@ -520,7 +523,7 @@
      &  TRFDIFFTOL, TRrecovery, TRnbFluid,
      &  
      &  Maxwell, 
-     &  EMOhm, EMExtForce, EMMixed, EMRegul, EMeps,
+     &  EMOhm, EMExtForce, EMMixed, EMRegul, EMeps, EMDG, 
      &
      &  Darcy, PMExtForce, 
      &  
@@ -556,7 +559,11 @@
       NLS%DGResTol       = DGResTol 
       NLS%DGMaxIter      = DGMaxIter
       NLS%Galerkin       = .false.
-      if(Stokes .or. Heat .or. TRSUPG .or. Darcy .or. Maxwell ) 
+      NLS%DGResNRMP      = 0.0d0       
+      NLS%DGdSNRMP       = 0.0d0
+      NLS%DGdSNRMINF     = 0.0d0
+      ldum = (Maxwell .and. .not. EMDG)
+      if(Stokes .or. Heat .or. TRSUPG .or. Darcy .or. ldum ) 
      &                   NLS%Galerkin = .true.
       NLS%nbElement = getMeshNbElement(NLS%MD, err)
       idum = getMeshNbDdlDGShare(NLS%MD, err)
@@ -2027,8 +2034,8 @@
       message = ''
 
 !     DEBUG
-!       call computeError(NLS%MP, NLS%DSEND_BUF, NLS%DRECV_BUF, 
-!      &               NLS%SOL(1)%DP, err)
+      call computeError(NLS%MP, NLS%DSEND_BUF, NLS%DRECV_BUF, 
+     &               NLS%SOL(1)%DP, err)
 
       call WriteSolution
      &   (

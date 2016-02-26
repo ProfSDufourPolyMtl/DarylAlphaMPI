@@ -100,7 +100,7 @@
       write(IOS_STDOUT,'(a)')
      &   "| Version : SIGLOVE OR HOW I STOP WARNING AND LOVE SIGSEGVS |"
       write(IOS_STDOUT,'(a)')
-     &   "| Auteurs : Roland Rivard, Yann-Meign Law-Kam-Cio et        |"
+     &   "| Auteurs : Roland Rivard, Yann-Meing Law-Kam Cio et        |"
       write(IOS_STDOUT,'(a)')
      &   "|           Daniel Levesque                                 |"
       write(IOS_STDOUT,'(a)')

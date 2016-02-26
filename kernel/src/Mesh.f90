@@ -3761,6 +3761,9 @@
 ! VARIABLE
       character(len=16)                         :: InterpTypeF
       character(len=16)                         :: InterpTypeTau
+      character(len=16)                         :: InterpTypeSij
+      character(len=16)                         :: InterpTypeB
+      character(len=16)                         :: InterpTypeE
       integer                                   :: nbElVert
       integer                                   :: nbElEdge
       logical                                   :: ldum
@@ -3769,13 +3772,19 @@
 ! CHERCHE LE TYPE D'INTERPOLANT DE TAU ET F
       InterpTypeF   = getVarInterpType(ED, 'F1', err)
       InterpTypeTau = getVarInterpType(ED, 'T11', err)
+      InterpTypeSij = getVarInterpType(ED, 'S11', err)
+      InterpTypeB   = getVarInterpType(ED, 'B1', err)
+      InterpTypeE   = getVarInterpType(ED, 'E1', err)
 
 ! CHERCHE LES INFORMATIONS SUR L'ELEMENT DE REFERENCE
       nbElVert = getElNbVert(ED,err)
       nbElEdge = getElNbEdge(ED,err)
 
       ldum = .false.
-      if(InterpTypeF=='P2LAGRDG' .OR. InterpTypeTau=='P2LAGRDG') 
+      if(
+     &   InterpTypeF=='P2LAGRDG' .OR. InterpTypeTau=='P2LAGRDG' .OR.
+     &   InterpTypeB=='P2LAGRDG' .OR. InterpTypeE=='P2LAGRDG' .OR.
+     &   InterpTypeSij=='P2LAGRDG' ) 
      &   ldum = .true.
 
 ! ALLOCATION DES TABLES
@@ -3894,13 +3903,13 @@
 !              COMPOSANTE DE TAU (TAU33) POUR CREER LA TABLE DE 
 !              CORRESPONDANCE. DE TOUTE MANIERE, LES COMPOSANTES ONT LE 
 !              MEME NOMBRE DE DDL
-      if(InterpTypeF>=InterpTypeTau)then
-         elOffSet = getVarElNbNode(VMD%ED,'',err) + 
-     &              getVarElNbVect(VMD%ED,'', err) + 1
-      else
+!       if(InterpTypeF>=InterpTypeTau)then
+!          elOffSet = getVarElNbNode(VMD%ED,'',err) + 
+!      &              getVarElNbVect(VMD%ED,'', err) + 1
+!       else
          elOffSet = getVarElNbNode(VMD%ED,'',err) + 
      &              getVarElNbVect(VMD%ED,'', err) + 1 
-      endif
+!       endif
 ! ET S'ASSURER QUE P2 PEUT ETRE BIEN CALCULE QUI A ASSEZ DE NOEUDS (SOMMET ET ARRETE)
 ! IL FAUT CHOISIR LE OFFSET DE SORTE QU'IL COMMENCE AU PLUS RICHE
 ! APRES DANS LA FONCTION GETFLUXTABLE, ON AJUSTE LE OFFSET POUR L'AUTRE
