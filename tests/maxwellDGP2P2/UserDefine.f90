@@ -40,15 +40,15 @@
 ! ENTREE
       if(tag == 3 ) then
          select case(var)
-         case('B1')
+         case('H1')
             ND = sin(3.0d0*CST_PI*x(2))*exp(-t)
             flag = 1
 
-         case('B2')
+         case('H2')
             ND = cos(2.0d0*CST_PI*x(1))*exp(-t)
             flag = 1
 
-         case('B3')
+         case('H3')
             ND = 0.0d0
             flag = 1
 
@@ -70,15 +70,15 @@
 ! SORTIE
       if(tag == 4)then
          select case(var)
-         case('B1')
+         case('H1')
             ND = sin(3.0d0*CST_PI*x(2))*exp(-t)
             flag = 1
 
-         case('B2')
+         case('H2')
             ND = cos(2.0d0*CST_PI*x(1))*exp(-t)
             flag = 1
 
-         case('B3')
+         case('H3')
             ND = 0.0d0
             flag = 1
 
@@ -100,15 +100,15 @@
 ! DESSUS/DESSOUS
       if(tag == 2 .or. tag == 1)then
          select case(var)
-         case('B1')
+         case('H1')
             ND = sin(3.0d0*CST_PI*x(2))*exp(-t)
             flag = 1
 
-         case('B2')
+         case('H2')
             ND = cos(2.0d0*CST_PI*x(1))*exp(-t)
             flag = 1
 
-         case('B3')
+         case('H3')
             ND = 0.0d0
             flag = 1
 
@@ -130,15 +130,15 @@
 ! COTES
       if(tag == 5 .or. tag == 6) then
          select case(var)
-         case('B1')
+         case('H1')
             ND = sin(3.0d0*CST_PI*x(2))*exp(-t)
             flag = 1
 
-         case('B2')
+         case('H2')
             ND = cos(2.0d0*CST_PI*x(1))*exp(-t)
             flag = 1
 
-         case('B3')
+         case('H3')
             ND = 0.0d0
             flag = 1
 
@@ -223,12 +223,12 @@
       
 ! CORPS DE LA FONCTION      
       select case(var)
-         case('B1')
+         case('H1')
             NIS = sin(3.0d0*CST_PI*x(2))
-         case('B2')
+         case('H2')
             NIS = cos(2.0d0*CST_PI*x(1))
 
-         case('B3')
+         case('H3')
             NIS = 0.0d0
 
          case('E1')

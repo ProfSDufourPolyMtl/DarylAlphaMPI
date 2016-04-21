@@ -3773,7 +3773,7 @@
       InterpTypeF   = getVarInterpType(ED, 'F1', err)
       InterpTypeTau = getVarInterpType(ED, 'T11', err)
       InterpTypeSij = getVarInterpType(ED, 'S11', err)
-      InterpTypeB   = getVarInterpType(ED, 'B1', err)
+      InterpTypeB   = getVarInterpType(ED, 'H1', err)
       InterpTypeE   = getVarInterpType(ED, 'E1', err)
 
 ! CHERCHE LES INFORMATIONS SUR L'ELEMENT DE REFERENCE

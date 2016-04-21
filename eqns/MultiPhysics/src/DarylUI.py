@@ -746,7 +746,7 @@ class DarylDisplay:
 # EQUATION DE MAXWELL
 		EM_Element_Warning=urwid.Text( [('warning',"   H")])
 		self.EM_Element1 = self.create_radio_button(EMEL, 'N1', self.EM_Element=='N1', self.EM_element_event)
-		EM_Element_Warning1=urwid.Text( [('warning'," DG : B-E")])
+		EM_Element_Warning1=urwid.Text( [('warning'," DG : H-E")])
 		self.EM_Element2 = self.create_radio_button(EMEL1, 'P1P1', self.EM_ElementDG=='P1P1', self.EM_elementDG_event)
 		self.EM_Element3 = self.create_radio_button(EMEL1, 'P2P1', self.EM_ElementDG=='P2P1', self.EM_elementDG_event)
 		self.EM_Element4 = self.create_radio_button(EMEL1, 'P1P2', self.EM_ElementDG=='P1P2', self.EM_elementDG_event)

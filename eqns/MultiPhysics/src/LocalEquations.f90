@@ -1241,30 +1241,31 @@
       return 
       end subroutine PMTransport          
 !======================================================================!
-! EQUATION DE MAXWELL RELAXEE                                          !
+! EQUATION DE MAXWELL FORME MIXTE                                      !
 !======================================================================!
-      subroutine MaxwellRelaxeeDG 
+      subroutine MaxwellDG 
      &   (
-     &   RW, ED, B, dBdt, PhiB, BkGradPhiB, nbPhiB, Bk, dBkdt, FaceDDLB,  
-     &   PhiB2D, E, dEdt, PhiE, BkGradPhiE, nbPhiE, Ek, FaceDDLE,PhiE2D, 
+     &   RW, ED, H, dHdt, PhiH, BkGradPhiH, nbPhiH, Hk, dHkdt, FaceDDLH,  
+     &   PhiH2D, E, dEdt, PhiE, BkGradPhiE, nbPhiE, Ek, FaceDDLE,PhiE2D, 
      &   PhiU, BkGradPhiU, nbPhiU, Uk, GradUk, EMmuk, EMrhok, EMmuk2D, 
-     &   EMrhok2D, unsteady, Cj, time, Ohm, ExtForce, Forcek, Adim, 
-     &   nbQuad, Weight, jac, elNbFace, FaceNormal, nbQuad2D, Weight2D,  
-     &   FaceJac2D, BndFace, buildmat, diff, elMat, elRHS, err
+     &   EMrhok2D, EMrhokStar2D, unsteady, Cj, time, Ohm, ExtForce, 
+     &   Forcek, Adim, nbQuad, Weight, jac, elNbFace, FaceNormal, 
+     &   nbQuad2D, Weight2D, FaceJac2D, BndFace, buildmat, diff, elMat, 
+     &   elRHS, err
      &   )
       implicit none 
 ! ARGUMENTS
       type(EMResiduWorkspace), intent(inout)          :: RW
       type(ElementData), intent(in)                   :: ED
-      double precision, dimension(:), intent(in)      :: B
-      double precision, dimension(:), intent(in)      :: dBdt
-      double precision, dimension(:,:), intent(in)    :: PhiB
-      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiB
-      integer, intent(in)                             :: nbPhiB
-      double precision, dimension(:,:), intent(in)    :: Bk
-      double precision, dimension(:,:), intent(in)    :: dBkdt 
-      double precision, dimension(:,:,:), intent(in)  :: FaceDDLB 
-      double precision, dimension(:,:,:), intent(in)  :: PhiB2D
+      double precision, dimension(:), intent(in)      :: H
+      double precision, dimension(:), intent(in)      :: dHdt
+      double precision, dimension(:,:), intent(in)    :: PhiH
+      double precision, dimension(:,:,:), intent(in)  :: BkGradPhiH
+      integer, intent(in)                             :: nbPhiH
+      double precision, dimension(:,:), intent(in)    :: Hk
+      double precision, dimension(:,:), intent(in)    :: dHkdt 
+      double precision, dimension(:,:,:), intent(in)  :: FaceDDLH 
+      double precision, dimension(:,:,:), intent(in)  :: PhiH2D
       double precision, dimension(:), intent(in)      :: E
       double precision, dimension(:), intent(in)      :: dEdt
       double precision, dimension(:,:), intent(in)    :: PhiE 
@@ -1282,6 +1283,7 @@
       double precision, dimension(:), intent(in)      :: EMrhok
       double precision, dimension(:,:), intent(in)    :: EMmuk2D
       double precision, dimension(:,:), intent(in)    :: EMrhok2D
+      double precision, dimension(:,:), intent(in)    :: EMrhokStar2D
       logical, intent(in)                             :: unsteady
       double precision, intent(in)                    :: Cj
       double precision, intent(in)                    :: time
@@ -1309,61 +1311,63 @@
 ! CONSTRUCTION DU SYSTEME ELEMENTAIRE ELEMENTAIRE 
 ! LE TERME TRANSITOIRE
       if(unsteady) then
-        call EMTimeMassB
+        call EMDGTimeMassH
      &  (
-     &  RW, ED, dBdt, PhiB, nbPhiB, Cj, Adim(42), nbQuad, 
+     &  RW, ED, dHdt, PhiH, nbPhiH, Cj, Adim(42), EMmuk, nbQuad, 
      &  weight, jac, buildMat, diff, elMat, elRHS, err
      &  )
       endif
-!         call EMMassB
+!         call EMDGMassH
 !      &  (
-!      &  RW, ED, B, PhiB, nbPhiB, Adim(42), nbQuad, 
+!      &  RW, ED, H, PhiH, nbPhiH, Adim(42), nbQuad, 
 !      &  weight, jac, buildMat, diff, elMat, elRHS, err
 !      &  )
       
 ! LE TERME DE CurlE 
-      call EMCurlE
+      call EMDGCurlE
      &     (
-     &  RW, ED, B, PhiB, nbPhiB, E, BkGradPhiE, nbPhiE, Adim(43),  
-     &  nbQuad, weight, jac, buildMat, diff, elMat, elRHS, err
+     &  RW, ED, H, PhiH, nbPhiH, E, BkGradPhiE, nbPhiE, EMrhok,   
+     &  Adim(43), nbQuad, weight, jac, buildMat, diff, elMat, elRHS, 
+     &  err
      &     )
 
 
 
 ! LE TERME DE MASSE E 
-!       call EMTimeMassE
+!       call EMDGTimeMassE
 !      &  (
 !      &  RW, ED, dEdt, PhiE, nbPhiE, nbPhiB, Cj, Adim(44), nbQuad, 
 !      &  weight, jac, buildMat, diff, elMat, elRHS, err
 !      &  )
 
-      call EMMassE
+      call EMDGMassE
      &  (
-     &  RW, ED, E, PhiE, nbPhiE, nbPhiB, Adim(44), nbQuad, 
+     &  RW, ED, E, PhiE, nbPhiE, nbPhiH, Adim(44), nbQuad, 
      &  weight, jac, buildMat, diff, elMat, elRHS, err
      &  )
 
-! LE TERME DE CurlB 
-      call EMCurlB
+! LE TERME DE CurlH
+      call EMDGCurlH
      &  (
-     &  RW, ED, B, BkGradPhiB, nbPhiB, E, PhiE, nbPhiE, EMrhok, EMmuk,  
+     &  RW, ED, H, BkGradPhiH, nbPhiH, E, PhiE, nbPhiE, EMrhok, EMmuk,  
      &  Adim(45) ,nbQuad, weight, jac, buildMat, diff, elMat, elRHS, 
      &  err
      &  )
  
 ! FLUX NUMERIQUE ASSOCIE AU CHAMP MAGNETIQUE (1er EQ)
-      call EMNumFluxB
+      call EMNumFluxH
      &  (
-     &  RW, ED, B, FaceDDLB, PhiB2D, nbPhiB, E, FaceDDLE, PhiE2D,  
-     &  nbPhiE, Adim(43), elNbFace, FaceNormal, nbQuad2D, weight2D,   
-     &  FaceJac2D, BndFace, elMat, elRHS, err
+     &  RW, ED, H, FaceDDLH, PhiH2D, nbPhiH, E, FaceDDLE, PhiE2D,  
+     &  nbPhiE, Adim(43), EMrhok2D, EMrhokStar2D, elNbFace, FaceNormal,   
+     &  nbQuad2D, weight2D, FaceJac2D, BndFace, elMat, elRHS, err
      &  )
 ! FLUX NUMERIQUE ASSOCIE AU CHAMP ELECTRIQUE (2e EQ)
       call EMNumFluxE
      &  (
-     &  RW, ED, B, FaceDDLB, PhiB2D, nbPhiB, E, FaceDDLE, PhiE2D,  
-     &  nbPhiE, Adim(45), EMrhok2D, EMmuk2D, elNbFace, FaceNormal,  
-     &  nbQuad2D, weight2D, FaceJac2D, BndFace, elMat, elRHS, err
+     &  RW, ED, H, FaceDDLH, PhiH2D, nbPhiH, E, FaceDDLE, PhiE2D,  
+     &  nbPhiE, Adim(45), EMrhok2D, EMrhokStar2D, EMmuk2D, elNbFace,  
+     &  FaceNormal, nbQuad2D, weight2D, FaceJac2D, BndFace, elMat, 
+     &  elRHS, err
      &  )
       
 ! ! FORCE D'OHM (MHD) 
@@ -1379,16 +1383,16 @@
       
 ! TERME SOURCE OU DE FORCE EXTERNE
       if(ExtForce)then 
-        call EMForceDG
+        call EMDGForce
      &  (
-     &  RW, ED, PhiB, nbPhiB, Forcek, Adim(26), nbQuad, weight, jac, 
+     &  RW, ED, PhiH, nbPhiH, Forcek, Adim(26), nbQuad, weight, jac, 
      &  buildMat, diff, elMat, elRHS, err
      &  )
       endif
 
       err = OK()
       return
-      end subroutine MaxwellRelaxeeDG
+      end subroutine MaxwellDG
 !======================================================================!
 !                                                                      !
 !======================================================================!           

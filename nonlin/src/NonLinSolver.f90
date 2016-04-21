@@ -1253,6 +1253,8 @@
       elseif(NLS%DG)then
          SOC1 = GOON 
          maxNbIterTot = 1
+         NLS%ResTol = NLS%DGResTol 
+         NLS%SolTol = NLS%DGSolTol
       endif
 
       iterNbTot = 0

@@ -211,13 +211,13 @@
       case('S33')
          getVarID = 23   
 
-      case('B1')
+      case('H1')
          getVarID = 24
 
-      case('B2')
+      case('H2')
          getVarID = 25
 
-      case('B3')
+      case('H3')
          getVarID = 26 
 
       case('E1')
@@ -2910,19 +2910,19 @@
 
          call SetVar
      &      (
-     &      ED, 'B1', 1, 10, ELDOFIND(1:10), 'P2LAGRDG', 0, 0, 
+     &      ED, 'H1', 1, 10, ELDOFIND(1:10), 'P2LAGRDG', 0, 0, 
      &      0, 0, 0, 0, 0, 0, 0, 0, 10, 1, 1, 0, 0, err
      &      )
 
          call SetVar
      &      (
-     &      ED, 'B2', 1, 10, ELDOFIND(1:10), 'P2LAGRDG', 0, 0, 
+     &      ED, 'H2', 1, 10, ELDOFIND(1:10), 'P2LAGRDG', 0, 0, 
      &      0, 0, 0, 0, 0, 0, 0, 0, 10, 1, 1, 0, 0, err
      &      )
 
          call SetVar
      &      (
-     &      ED, 'B3', 1, 10, ELDOFIND(1:10), 'P2LAGRDG', 0, 0, 
+     &      ED, 'H3', 1, 10, ELDOFIND(1:10), 'P2LAGRDG', 0, 0, 
      &      0, 0, 0, 0, 0, 0, 0, 0, 10, 1, 1, 0, 0, err
      &      )
              
@@ -2939,19 +2939,19 @@
 
             call SetVar
      &      (
-     &      ED, 'B1', 1, 4, ELDOFIND(1:4), 'P1LAGRDG', 0, 0, 0,  
+     &      ED, 'H1', 1, 4, ELDOFIND(1:4), 'P1LAGRDG', 0, 0, 0,  
      &      0, 0, 0, 0, 0, 0, 0, 4, 1, 0, 0, 0, err
      &      )
 
             call SetVar
      &      (
-     &      ED, 'B2', 1, 4, ELDOFIND(1:4), 'P1LAGRDG', 0, 0, 0,  
+     &      ED, 'H2', 1, 4, ELDOFIND(1:4), 'P1LAGRDG', 0, 0, 0,  
      &      0, 0, 0, 0, 0, 0, 0, 4, 1, 0, 0, 0, err
      &      )
 
             call SetVar
      &      (
-     &      ED, 'B3', 1, 4, ELDOFIND(1:4), 'P1LAGRDG', 0, 0, 0,  
+     &      ED, 'H3', 1, 4, ELDOFIND(1:4), 'P1LAGRDG', 0, 0, 0,  
      &      0, 0, 0, 0, 0, 0, 0, 4, 1, 0, 0, 0, err
      &      )
    
