@@ -7773,7 +7773,7 @@ CONTRAITES DE COURRANTS
 
 ! INITIALISATION DES FACES A RENUMEROTER
       call IZEROS(SD%elNbFace, RENUM)
-
+      GO = .false.
 !----------------------------------------------------------------------!
 !                           CHAMP DE VITESSE
       if(getVarDOF(SD%ED, 'U1', err)>0)then
