@@ -45,6 +45,9 @@ typedef struct
    int            ElNbEdgeDNode;
    int            ElNbFaceDNode;
    int            ElNbIntDNode;
+   int            ElNbDVect;
+   int            ElNbEdgeDVect;
+
 
    int            NbNode;
    int            NbGeoNode;

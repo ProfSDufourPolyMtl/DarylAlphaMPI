@@ -66,6 +66,18 @@ La distance entre les iter_1 est 0.0.
 La distance entre les iter_2 est 0.0.
 La distance entre les iter_3 est 0.0.
 
+Problem test : DGPeriodicNodP1
+La distance entre les iter_0 est 0.0.
+La distance entre les iter_1 est 0.0.
+La distance entre les iter_2 est 0.0.
+La distance entre les iter_3 est 0.0.
+
+Problem test : DGPeriodicNodP2
+La distance entre les iter_0 est 0.0.
+La distance entre les iter_1 est 0.0.
+La distance entre les iter_2 est 0.0.
+La distance entre les iter_3 est 0.0.
+
 Problem test : darcy
 La distance entre les iter_00 est 1.26959333694e-17.
 La distance entre les iter_01 est 1.16278976073e-14.
@@ -91,6 +103,26 @@ La distance entre les iter_2 est 0.0.
 La distance entre les iter_3 est 0.0.
 
 Problem test : maxwellDGP2P2
+La distance entre les iter_0 est 0.0.
+La distance entre les iter_1 est 0.0.
+La distance entre les iter_2 est 0.0.
+La distance entre les iter_3 est 0.0.
+
+Problem test : maxwellDGN1N1
+La distance entre les iter_0 est 0.0.
+La distance entre les iter_1 est 0.0.
+La distance entre les iter_2 est 0.0.
+La distance entre les iter_3 est 0.0.
+
+Problem test : ampere
+La distance entre les iter_00 est 2.12537158752e-18.
+La distance entre les iter_01 est 2.10700526799e-07.
+
+Problem test : ampere_current
+La distance entre les iter_00 est 0.0.
+La distance entre les iter_01 est 0.000334190962059.
+
+Problem test : DGPeriodicNed
 La distance entre les iter_0 est 0.0.
 La distance entre les iter_1 est 0.0.
 La distance entre les iter_2 est 0.0.

@@ -1041,7 +1041,7 @@
             RW%RESIDU(1:nbPhiH) =
      &      RW%RESIDU(1:nbPhiH) -
      &      GradPhiE(n,3,k)*weight(k)*
-     &      PhiH(1:nbPhiH,k) !*sqrt(EMrhok(k))
+     &      PhiH(1:nbPhiH,k) 
          enddo 
          RW%RESIDU(1:nbPhiH)=RW%RESIDU(1:nbPhiH)*ABS(jac)*A
 
@@ -1068,7 +1068,7 @@
             RW%RESIDU(1:nbPhiH) =
      &      RW%RESIDU(1:nbPhiH) +
      &      GradPhiE(n,2,k)*weight(k)*
-     &      PhiH(1:nbPhiH,k)!*sqrt(EMrhok(k))
+     &      PhiH(1:nbPhiH,k)
          enddo 
          RW%RESIDU(1:nbPhiH)=RW%RESIDU(1:nbPhiH)*ABS(jac)*A
 
@@ -1095,7 +1095,7 @@
             RW%RESIDU(1:nbPhiH) =
      &      RW%RESIDU(1:nbPhiH) +
      &      GradPhiE(n,3,k)*weight(k)*
-     &      PhiH(1:nbPhiH,k) !*sqrt(EMrhok(k))
+     &      PhiH(1:nbPhiH,k) 
          enddo 
          RW%RESIDU(1:nbPhiH)=RW%RESIDU(1:nbPhiH)*ABS(jac)*A
 
@@ -1122,7 +1122,7 @@
             RW%RESIDU(1:nbPhiH) =
      &      RW%RESIDU(1:nbPhiH) -
      &      GradPhiE(n,1,k)*weight(k)*
-     &      PhiH(1:nbPhiH,k) !*sqrt(EMrhok(k))
+     &      PhiH(1:nbPhiH,k) 
          enddo 
          RW%RESIDU(1:nbPhiH)=RW%RESIDU(1:nbPhiH)*ABS(jac)*A
 
@@ -1149,7 +1149,7 @@
             RW%RESIDU(1:nbPhiH) =
      &      RW%RESIDU(1:nbPhiH) -
      &      GradPhiE(n,2,k)*weight(k)*
-     &      PhiH(1:nbPhiH,k) ! *sqrt(EMrhok(k))
+     &      PhiH(1:nbPhiH,k) 
          enddo 
          RW%RESIDU(1:nbPhiH)=RW%RESIDU(1:nbPhiH)*ABS(jac)*A
 
@@ -1176,7 +1176,7 @@
             RW%RESIDU(1:nbPhiH) =
      &      RW%RESIDU(1:nbPhiH) +
      &      GradPhiE(n,1,k)*weight(k)*
-     &      PhiH(1:nbPhiH,k) !*sqrt(EMrhok(k))
+     &      PhiH(1:nbPhiH,k) 
          enddo 
          RW%RESIDU(1:nbPhiH)=RW%RESIDU(1:nbPhiH)*ABS(jac)*A
 
@@ -1644,7 +1644,8 @@
      &  (
      &  RW, ED, H, FaceDDLH, PhiH2D, nbPhiH, E, FaceDDLE, PhiE2D,  
      &  nbPhiE, A,  EMrhok2D, EMrhokStar2D, elNbFace, FaceNormal,   
-     &  nbQuad2D, weight2D, FaceJac2D, BndFace, elMat, elRHS, err
+     &  nbQuad2D, weight2D, FaceJac2D, BndFace, elMat, elRHS, 
+     &  isVarFaceInt, err
      &  )
       implicit none 
 ! ARGUMENTS
@@ -1669,6 +1670,7 @@
       logical, dimension(:), intent(in)               :: BndFace
       double precision, dimension(:,:), intent(inout) :: elMat
       double precision, dimension(:), intent(inout)   :: elRHS
+      logical, dimension(:,:), intent(in)             :: isVarFaceInt
       integer, intent(out)                            :: err  
 
 ! VARIABLES
@@ -1680,7 +1682,8 @@
       integer                                     :: FINDEX
       integer                                     :: VINDEX 
       integer                                     :: HOffset      = 0
-      integer                                     :: EOffset      = 0  
+      integer                                     :: EOffset      = 0 
+      logical                                     :: ldum  
 
 ! INITIALISATION
       HOffset = 0
@@ -1697,13 +1700,13 @@
 !   INTEGRATION DE PhiE_j*PhiH_i
             RW%RESIDU(1:nbPhiH) = 
      &        RW%RESIDU(1:nbPhiH) +
-     &        0.5d0*weight2D(k)*PhiE2D(i,n,k)*
-     &        PhiH2D(i,1:nbPhiH,k) !*sqrt(EMrhok2D(i,k))
+     &        weight2D(k)*PhiE2D(i,n,k)*0.5d0*
+     &        PhiH2D(i,1:nbPhiH,k) 
 
             RW%VRESIDU(1:nbPhiH,1) = 
      &        RW%VRESIDU(1:nbPhiH,1) +
-     &        0.5d0*weight2D(k)*PhiE2D(i,n,k)*
-     &        PhiH2D(i,1:nbPhiH,k) !sqrt(EMrhokStar2D(i,k))*
+     &        weight2D(k)*PhiE2D(i,n,k)*0.5d0*
+     &        PhiH2D(i,1:nbPhiH,k) 
           enddo
 
           RW%RESIDU(1:nbPhiH) = RW%RESIDU(1:nbPhiH)*
@@ -1715,6 +1718,7 @@
 
 ! COMPOSANTE H_1
 !   POUR E_3
+          if(isVarFaceInt(6,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + 1
           LINDEX = HOffset + nbPhiH
@@ -1729,8 +1733,10 @@
      &      elRHS(FINDEX:LINDEX) +
      &      RW%RESIDU(1:nbPhiH)*FaceNormal(i,2)*E(VINDEX)
      &      - RW%VRESIDU(1:nbPhiH,1)*FaceNormal(i,2)*FaceDDLE(3,n,i)
+          endif
 
 !   POUR E_2
+          if(isVarFaceInt(5,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + 1
           LINDEX = HOffset + nbPhiH
@@ -1745,9 +1751,11 @@
      &      elRHS(FINDEX:LINDEX) -
      &      RW%RESIDU(1:nbPhiH)*FaceNormal(i,3)*E(VINDEX)
      &      + RW%VRESIDU(1:nbPhiH,1)*FaceNormal(i,3)*FaceDDLE(2,n,i)
+          endif
 
 ! COMPOSANTE H_2
 !   POUR E_1
+          if(isVarFaceInt(4,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + nbPhiH+ 1
           LINDEX = HOffset + 2*nbPhiH
@@ -1762,8 +1770,9 @@
      &      elRHS(FINDEX:LINDEX) +
      &      RW%RESIDU(1:nbPhiH)*FaceNormal(i,3)*E(VINDEX)
      &      - RW%VRESIDU(1:nbPhiH,1)*FaceNormal(i,3)*FaceDDLE(1,n,i)
-
+          endif
 !   POUR E_3
+          if(isVarFaceInt(6,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + nbPhiH+ 1
           LINDEX = HOffset + 2*nbPhiH
@@ -1778,9 +1787,10 @@
      &      elRHS(FINDEX:LINDEX) -
      &      RW%RESIDU(1:nbPhiH)*FaceNormal(i,1)*E(VINDEX)
      &      + RW%VRESIDU(1:nbPhiH,1)*FaceNormal(i,1)*FaceDDLE(3,n,i)
-
+          endif
 ! COMPOSANTE H_3
 !   POUR E_2
+          if(isVarFaceInt(5,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + 2*nbPhiH+ 1
           LINDEX = HOffset + 3*nbPhiH
@@ -1795,8 +1805,9 @@
      &      elRHS(FINDEX:LINDEX) +
      &      RW%RESIDU(1:nbPhiH)*FaceNormal(i,1)*E(VINDEX)
      &      - RW%VRESIDU(1:nbPhiH,1)*FaceNormal(i,1)*FaceDDLE(2,n,i)
-
-!   POUR E_1
+          endif
+!   POUR E_1 
+          if(isVarFaceInt(4,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + 2*nbPhiH+ 1
           LINDEX = HOffset + 3*nbPhiH
@@ -1811,7 +1822,7 @@
      &      elRHS(FINDEX:LINDEX) -
      &      RW%RESIDU(1:nbPhiH)*FaceNormal(i,2)*E(VINDEX)
      &      + RW%VRESIDU(1:nbPhiH,1)*FaceNormal(i,2)*FaceDDLE(1,n,i)
-
+          endif
         enddo      
 
 ! COMPOSANTE DU FLUX POUR LE CHAMP MAGNETIQUE 
@@ -1824,11 +1835,11 @@
             RW%RESIDU(1:nbPhiH) = 
      &        RW%RESIDU(1:nbPhiH) +
      &        0.5d0*weight2D(k)*PhiH2D(i,n,k)*
-     &        PhiH2D(i,1:nbPhiH,k)!*EMrhok2D(i,k) !*sqrt(EMrhok2D(i,k))
+     &        PhiH2D(i,1:nbPhiH,k)
             RW%VRESIDU(1:nbPhiH,1) = 
      &        RW%VRESIDU(1:nbPhiH,1) +
      &        0.5d0*weight2D(k)*PhiH2D(i,n,k)*
-     &        PhiH2D(i,1:nbPhiH,k)!*EMrhokStar2D(i,k) !*sqrt(EMrhokStar2D(i,k))
+     &        PhiH2D(i,1:nbPhiH,k)
           enddo
 
           RW%RESIDU(1:nbPhiH) = RW%RESIDU(1:nbPhiH)*
@@ -1839,6 +1850,7 @@
 
 ! COMPOSANTE H_1
 !   POUR H_1
+          if(isVarFaceInt(1,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + 1
           LINDEX = HOffset + nbPhiH
@@ -1854,7 +1866,9 @@
      &     RW%RESIDU(1:nbPhiH)*(FaceNormal(i,1)**2.0d0-1.0d0)*H(VINDEX)
      &      - RW%VRESIDU(1:nbPhiH,1)*(FaceNormal(i,1)**2.0d0-1.0d0)*
      &      FaceDDLH(1,n,i)
+          endif
 !   POUR H_2
+          if(isVarFaceInt(2,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + 1
           LINDEX = HOffset + nbPhiH
@@ -1870,7 +1884,10 @@
      &    RW%RESIDU(1:nbPhiH)*FaceNormal(i,1)*FaceNormal(i,2)*H(VINDEX)
      &    - RW%VRESIDU(1:nbPhiH,1)*FaceNormal(i,1)*FaceNormal(i,2)*
      &      FaceDDLH(2,n,i)
+          endif
+
 !   POUR H_3
+          if(isVarFaceInt(3,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + 1
           LINDEX = HOffset + nbPhiH
@@ -1886,9 +1903,10 @@
      &    RW%RESIDU(1:nbPhiH)*FaceNormal(i,1)*FaceNormal(i,3)*H(VINDEX)
      &    - RW%VRESIDU(1:nbPhiH,1)*FaceNormal(i,1)*FaceNormal(i,3)*
      &      FaceDDLH(3,n,i)
-
+          endif
 ! COMPOSANTE H_2
 !   POUR H_1
+          if(isVarFaceInt(1,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + nbPhiH+1
           LINDEX = HOffset + 2*nbPhiH
@@ -1904,8 +1922,9 @@
      &    RW%RESIDU(1:nbPhiH)*FaceNormal(i,1)*FaceNormal(i,2)*H(VINDEX)
      &    - RW%VRESIDU(1:nbPhiH,1)*FaceNormal(i,1)*FaceNormal(i,2)*
      &      FaceDDLH(1,n,i)
-
+          endif
 !   POUR H_2
+          if(isVarFaceInt(2,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + nbPhiH+1
           LINDEX = HOffset + 2*nbPhiH
@@ -1921,8 +1940,10 @@
      &    RW%RESIDU(1:nbPhiH)*(FaceNormal(i,2)**2.0d0-1.0d0)*H(VINDEX)
      &    - RW%VRESIDU(1:nbPhiH,1)*(FaceNormal(i,2)**2.0d0-1.0d0)*
      &      FaceDDLH(2,n,i)
+          endif
 
 !   POUR H_3
+          if(isVarFaceInt(3,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + nbPhiH+1
           LINDEX = HOffset + 2*nbPhiH
@@ -1938,9 +1959,10 @@
      &    RW%RESIDU(1:nbPhiH)*FaceNormal(i,2)*FaceNormal(i,3)*H(VINDEX)
      &    - RW%VRESIDU(1:nbPhiH,1)*FaceNormal(i,2)*FaceNormal(i,3)*
      &      FaceDDLH(3,n,i)
-
+          endif
 ! COMPOSANTE H_3
 !   POUR H_1
+          if(isVarFaceInt(1,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + 2*nbPhiH+1
           LINDEX = HOffset + 3*nbPhiH
@@ -1956,7 +1978,9 @@
      &    RW%RESIDU(1:nbPhiH)*FaceNormal(i,1)*FaceNormal(i,3)*H(VINDEX)
      &    - RW%VRESIDU(1:nbPhiH,1)*FaceNormal(i,1)*FaceNormal(i,3)*
      &      FaceDDLH(1,n,i)
+          endif
 !   POUR H_2
+          if(isVarFaceInt(2,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + 2*nbPhiH+1
           LINDEX = HOffset + 3*nbPhiH
@@ -1972,7 +1996,9 @@
      &    RW%RESIDU(1:nbPhiH)*FaceNormal(i,2)*FaceNormal(i,3)*H(VINDEX)
      &    - RW%VRESIDU(1:nbPhiH,1)*FaceNormal(i,2)*FaceNormal(i,3)*
      &      FaceDDLH(2,n,i)
+          endif
 !   POUR H_3
+          if(isVarFaceInt(3,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = HOffset + 2*nbPhiH+1
           LINDEX = HOffset + 3*nbPhiH
@@ -1989,8 +2015,7 @@
      &    RW%RESIDU(1:nbPhiH)*(FaceNormal(i,3)**2.0d0-1.0d0)*H(VINDEX)
      &    - RW%VRESIDU(1:nbPhiH,1)*(FaceNormal(i,3)**2.0d0-1.0d0)*
      &      FaceDDLH(3,n,i)
-
-     
+          endif     
         enddo     
       enddo
 
@@ -2006,7 +2031,7 @@
      &  RW, ED, H, FaceDDLH, PhiH2D, nbPhiH, E, FaceDDLE, PhiE2D,  
      &  nbPhiE, A, EMrhok2D, EMrhokStar2D, EMmuk2D, elNbFace,  
      &  FaceNormal, nbQuad2D, weight2D, FaceJac2D, BndFace, elMat, 
-     &  elRHS, err
+     &  elRHS, isVarFaceInt, err
      &  )
       implicit none 
 ! ARGUMENTS
@@ -2032,6 +2057,7 @@
       logical, dimension(:), intent(in)               :: BndFace
       double precision, dimension(:,:), intent(inout) :: elMat
       double precision, dimension(:), intent(inout)   :: elRHS
+      logical, dimension(:,:), intent(in)             :: isVarFaceInt
       integer, intent(out)                            :: err  
 
 ! VARIABLES
@@ -2044,6 +2070,7 @@
       integer                                     :: VINDEX
       integer                                     :: HOffset      = 0
       integer                                     :: EOffset      = 0  
+      logical                                     :: ldum  
 
 ! INITIALISATION
       HOffset = 0
@@ -2060,11 +2087,11 @@
 !   INTEGRATION DE PhiE_j*PhiH_i
             RW%RESIDU(1:nbPhiE) = 
      &        RW%RESIDU(1:nbPhiE) +
-     &        0.5d0*weight2D(k)*!((EMrhok2D(i,k)))*
+     &        weight2D(k)*0.5d0*
      &        PhiH2D(i,n,k)*PhiE2D(i,1:nbPhiE,k) 
             RW%VRESIDU(1:nbPhiE,1) = 
      &        RW%VRESIDU(1:nbPhiE,1) +
-     &        0.5d0*weight2D(k)*!((EMrhokStar2D(i,k)))*!((EMrhok2D(i,k)))*!
+     &        weight2D(k)*0.5d0*
      &        PhiH2D(i,n,k)*PhiE2D(i,1:nbPhiE,k) 
           enddo
 
@@ -2076,6 +2103,7 @@
 
 ! COMPOSANTE E_1
 !   POUR H_3
+          if(isVarFaceInt(3,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + 1
           LINDEX = EOffset + nbPhiE
@@ -2090,8 +2118,9 @@
      &    elRHS(FINDEX:LINDEX) -
      &    RW%RESIDU(1:nbPhiE)*FaceNormal(i,2)*H(VINDEX)
      &    + RW%VRESIDU(1:nbPhiE,1)*FaceNormal(i,2)*FaceDDLH(3,n,i)
-
+          endif
 !   POUR H_2
+          if(isVarFaceInt(2,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + 1
           LINDEX = EOffset + nbPhiE
@@ -2106,9 +2135,10 @@
      &    elRHS(FINDEX:LINDEX) +
      &    RW%RESIDU(1:nbPhiE)*FaceNormal(i,3)*H(VINDEX)
      &    - RW%VRESIDU(1:nbPhiE,1)*FaceNormal(i,3)*FaceDDLH(2,n,i)
-
+          endif
 ! COMPOSANTE E_2
 !   POUR H_1
+          if(isVarFaceInt(1,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + nbPhiE + 1
           LINDEX = EOffset + 2*nbPhiE
@@ -2123,8 +2153,9 @@
      &    elRHS(FINDEX:LINDEX) -
      &    RW%RESIDU(1:nbPhiE)*FaceNormal(i,3)*H(VINDEX)
      &    + RW%VRESIDU(1:nbPhiE,1)*FaceNormal(i,3)*FaceDDLH(1,n,i)
-
+          endif
 !   POUR H_3
+          if(isVarFaceInt(3,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + nbPhiE + 1
           LINDEX = EOffset + 2*nbPhiE
@@ -2139,9 +2170,10 @@
      &    elRHS(FINDEX:LINDEX) +
      &    RW%RESIDU(1:nbPhiE)*FaceNormal(i,1)*H(VINDEX)
      &    - RW%VRESIDU(1:nbPhiE,1)*FaceNormal(i,1)*FaceDDLH(3,n,i)
-
+          endif
 ! COMPOSANTE E_3
 !   POUR H_2
+          if(isVarFaceInt(2,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + 2*nbPhiE + 1
           LINDEX = EOffset + 3*nbPhiE
@@ -2156,8 +2188,9 @@
      &    elRHS(FINDEX:LINDEX) -
      &    RW%RESIDU(1:nbPhiE)*FaceNormal(i,1)*H(VINDEX)
      &    + RW%VRESIDU(1:nbPhiE,1)*FaceNormal(i,1)*FaceDDLH(2,n,i)
-
+          endif
 !   POUR H_1
+          if(isVarFaceInt(1,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + 2*nbPhiE + 1
           LINDEX = EOffset + 3*nbPhiE
@@ -2172,7 +2205,8 @@
      &    elRHS(FINDEX:LINDEX) +
      &    RW%RESIDU(1:nbPhiE)*FaceNormal(i,2)*H(VINDEX)
      &    - RW%VRESIDU(1:nbPhiE,1)*FaceNormal(i,2)*FaceDDLH(1,n,i)
-     
+          endif
+
         enddo      
 
 ! COMPOSANTE DU FLUX POUR CHAMP ELECTRIQUE 
@@ -2185,11 +2219,11 @@
             RW%RESIDU(1:nbPhiE) = 
      &        RW%RESIDU(1:nbPhiE) +
      &        0.5d0*weight2D(k)*
-     &        PhiE2D(i,n,k)*PhiE2D(i,1:nbPhiE,k) !*(EMrhok2D(i,k))
+     &        PhiE2D(i,n,k)*PhiE2D(i,1:nbPhiE,k) 
             RW%VRESIDU(1:nbPhiE,1) = 
      &        RW%VRESIDU(1:nbPhiE,1) +
      &        0.5d0*weight2D(k)*
-     &        PhiE2D(i,n,k)*PhiE2D(i,1:nbPhiE,k) !*(EMrhokStar2D(i,k))
+     &        PhiE2D(i,n,k)*PhiE2D(i,1:nbPhiE,k) 
           enddo
 
           RW%RESIDU(1:nbPhiE) = RW%RESIDU(1:nbPhiE)*
@@ -2200,6 +2234,7 @@
 
 ! COMPOSANTE E_1
 !   POUR E_1
+          if(isVarFaceInt(4,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + 1
           LINDEX = EOffset + nbPhiE
@@ -2215,7 +2250,9 @@
      &    RW%RESIDU(1:nbPhiE)*(FaceNormal(i,1)**2.0d0-1.0d0)*E(VINDEX)
      &    - RW%VRESIDU(1:nbPhiE,1)*(FaceNormal(i,1)**2.0d0-1.0d0)*
      &      FaceDDLE(1,n,i)
+          endif
 !   POUR E_2
+          if(isVarFaceInt(5,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + 1
           LINDEX = EOffset + nbPhiE
@@ -2231,7 +2268,9 @@
      &    RW%RESIDU(1:nbPhiE)*FaceNormal(i,1)*FaceNormal(i,2)*E(VINDEX)
      &    - RW%VRESIDU(1:nbPhiE,1)*FaceNormal(i,1)*FaceNormal(i,2)*
      &      FaceDDLE(2,n,i)
+          endif
 !   POUR E_3
+          if(isVarFaceInt(6,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + 1
           LINDEX = EOffset + nbPhiE
@@ -2247,9 +2286,10 @@
      &    RW%RESIDU(1:nbPhiE)*FaceNormal(i,1)*FaceNormal(i,3)*E(VINDEX)
      &    - RW%VRESIDU(1:nbPhiE,1)*FaceNormal(i,1)*FaceNormal(i,3)*
      &      FaceDDLE(3,n,i)
-
+          endif
 ! COMPOSANTE E_2
 !   POUR E_1
+          if(isVarFaceInt(4,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + nbPhiE + 1
           LINDEX = EOffset + 2*nbPhiE
@@ -2265,7 +2305,9 @@
      &    RW%RESIDU(1:nbPhiE)*FaceNormal(i,1)*FaceNormal(i,2)*E(VINDEX)
      &    - RW%VRESIDU(1:nbPhiE,1)*FaceNormal(i,1)*FaceNormal(i,2)*
      &      FaceDDLE(1,n,i)
+          endif
 !   POUR E_2
+          if(isVarFaceInt(5,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + nbPhiE + 1
           LINDEX = EOffset + 2*nbPhiE
@@ -2281,7 +2323,9 @@
      &    RW%RESIDU(1:nbPhiE)*(FaceNormal(i,2)**2.0d0-1.0d0)*E(VINDEX)
      &    - RW%VRESIDU(1:nbPhiE,1)*(FaceNormal(i,2)**2.0d0-1.0d0)*
      &      FaceDDLE(2,n,i)
+          endif
 !   POUR E_3
+          if(isVarFaceInt(6,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + nbPhiE + 1
           LINDEX = EOffset + 2*nbPhiE
@@ -2297,9 +2341,11 @@
      &    RW%RESIDU(1:nbPhiE)*FaceNormal(i,2)*FaceNormal(i,3)*E(VINDEX)
      &    - RW%VRESIDU(1:nbPhiE,1)*FaceNormal(i,2)*FaceNormal(i,3)*
      &      FaceDDLE(3,n,i)
+          endif
 
 ! COMPOSANTE E_3
 !   POUR E_1
+          if(isVarFaceInt(4,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + 2*nbPhiE + 1
           LINDEX = EOffset + 3*nbPhiE
@@ -2315,7 +2361,9 @@
      &    RW%RESIDU(1:nbPhiE)*FaceNormal(i,1)*FaceNormal(i,3)*E(VINDEX)
      &    - RW%VRESIDU(1:nbPhiE,1)*FaceNormal(i,1)*FaceNormal(i,3)*
      &      FaceDDLE(1,n,i)
+          endif
 !   POUR E_2
+          if(isVarFaceInt(5,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + 2*nbPhiE + 1
           LINDEX = EOffset + 3*nbPhiE
@@ -2331,7 +2379,9 @@
      &    RW%RESIDU(1:nbPhiE)*FaceNormal(i,2)*FaceNormal(i,3)*E(VINDEX)
      &    - RW%VRESIDU(1:nbPhiE,1)*FaceNormal(i,2)*FaceNormal(i,3)*
      &      FaceDDLE(2,n,i)
+          endif
 !   POUR E_3
+          if(isVarFaceInt(6,i))then
 ! AJOUT A LA MATRICE ELEMENTAIRE
           FINDEX = EOffset + 2*nbPhiE + 1
           LINDEX = EOffset + 3*nbPhiE
@@ -2347,8 +2397,7 @@
      &    RW%RESIDU(1:nbPhiE)*(FaceNormal(i,3)**2.0d0-1.0d0)*E(VINDEX)
      &    - RW%VRESIDU(1:nbPhiE,1)*(FaceNormal(i,3)**2.0d0-1.0d0)*
      &      FaceDDLE(3,n,i)
-
-
+          endif
         enddo   
       enddo
 
@@ -2432,6 +2481,988 @@
       err = OK()
       return
       end subroutine EMDGForce
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine EMDGOhm
+     &  (
+     &  RW, ED, Uk, H, PhiH, nbPhiH, PhiE, nbPhiE, EMmuk, A, nbQuad, 
+     &  weight, jac, buildMat, diff, elMat, elRHS, err
+     &  )
+      implicit none 
+! ARGUMENT(S)
+      type(EMResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:,:), intent(in)    :: Uk
+      double precision, dimension(:), intent(in)      :: H
+      double precision, dimension(:,:), intent(in)    :: PhiH
+      integer, intent(in)                             :: nbPhiH
+      double precision, dimension(:,:), intent(in)    :: PhiE
+      integer, intent(in)                             :: nbPhiE
+      double precision, dimension(:), intent(in)      :: EMmuk
+      double precision, intent(in)                    :: A
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err
+      
+! VARIABLE(S)
+      integer                                   :: k            = 0
+      integer                                   :: n            = 0 
+      integer                                   :: i            = 0
+      integer                                   :: j            = 0
+      integer                                   :: FINDEX       = 0
+      integer                                   :: LINDEX       = 0
+      integer                                   :: CINDEX       = 0
+      integer                                   :: VINDEX       = 0 
+      integer                                   :: HOffset      = 0
+      integer                                   :: EOffset      = 0   
+
+! INITIALISATION
+      HOffset = 0
+      EOffset = 3*nbPhiH
+
+! CALCUL DU TERME DE FORCE DE OHM
+
+      do n = 1, nbPhiH
+
+! CONSTRUCTION DU TERME A_42
+         call DZEROS(nbPhiE, RW%RESIDU(1:nbPhiE))
+
+         do k = 1, nbQuad
+            RW%RESIDU(1:nbPhiE) =
+     &      RW%RESIDU(1:nbPhiE) -
+     &      Uk(3,k)*PhiH(n,k)*EMmuk(k)*weight(k)*
+     &      PhiE(1:nbPhiE,k)
+         enddo 
+         RW%RESIDU(1:nbPhiE)=RW%RESIDU(1:nbPhiE)*ABS(jac)*A
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+         FINDEX = EOffset + 1
+         LINDEX = EOffset + nbPhiE
+         CINDEX = HOffset + nbPhiH + n
+         VINDEX = nbPhiH + n
+
+         if(buildMat)then
+            elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) +
+     &      RW%RESIDU(1:nbPhiE)
+         endif
+
+         elRHS(FINDEX:LINDEX) = 
+     &   elRHS(FINDEX:LINDEX) -
+     &   RW%RESIDU(1:nbPhiE)*H(VINDEX)
+
+! CONSTRUCTION DU TERME A_43
+         call DZEROS(nbPhiE, RW%RESIDU(1:nbPhiE))
+
+         do k = 1, nbQuad
+            RW%RESIDU(1:nbPhiE) =
+     &      RW%RESIDU(1:nbPhiE) +
+     &      Uk(2,k)*PhiH(n,k)*EMmuk(k)*weight(k)*
+     &      PhiE(1:nbPhiE,k)
+         enddo 
+         RW%RESIDU(1:nbPhiE)=RW%RESIDU(1:nbPhiE)*ABS(jac)*A
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+         FINDEX = EOffset + 1
+         LINDEX = EOffset + nbPhiE
+         CINDEX = HOffset + 2*nbPhiH + n
+         VINDEX = 2*nbPhiH + n
+
+         if(buildMat)then
+            elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) +
+     &      RW%RESIDU(1:nbPhiE)
+         endif
+
+         elRHS(FINDEX:LINDEX) = 
+     &   elRHS(FINDEX:LINDEX) -
+     &   RW%RESIDU(1:nbPhiE)*H(VINDEX)
+
+! CONSTRUCTION DU TERME A_51
+         call DZEROS(nbPhiE, RW%RESIDU(1:nbPhiE))
+
+         do k = 1, nbQuad
+            RW%RESIDU(1:nbPhiE) =
+     &      RW%RESIDU(1:nbPhiE) +
+     &      Uk(3,k)*PhiH(n,k)*EMmuk(k)*weight(k)*
+     &      PhiE(1:nbPhiE,k)
+         enddo 
+         RW%RESIDU(1:nbPhiE)=RW%RESIDU(1:nbPhiE)*ABS(jac)*A
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+         FINDEX = EOffset + nbPhiE + 1
+         LINDEX = EOffset + 2*nbPhiE
+         CINDEX = HOffset + n
+         VINDEX = n
+
+         if(buildMat)then
+            elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) +
+     &      RW%RESIDU(1:nbPhiE)
+         endif
+
+         elRHS(FINDEX:LINDEX) = 
+     &   elRHS(FINDEX:LINDEX) -
+     &   RW%RESIDU(1:nbPhiE)*H(VINDEX)
+
+! CONSTRUCTION DU TERME A_53
+         call DZEROS(nbPhiE, RW%RESIDU(1:nbPhiE))
+
+         do k = 1, nbQuad
+            RW%RESIDU(1:nbPhiE) =
+     &      RW%RESIDU(1:nbPhiE) -
+     &      Uk(1,k)*PhiH(n,k)*EMmuk(k)*weight(k)*
+     &      PhiE(1:nbPhiE,k)
+         enddo 
+         RW%RESIDU(1:nbPhiE)=RW%RESIDU(1:nbPhiE)*ABS(jac)*A
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+         FINDEX = EOffset + nbPhiE + 1
+         LINDEX = EOffset + 2*nbPhiE
+         CINDEX = HOffset + 2*nbPhiH + n
+         VINDEX = 2*nbPhiH + n
+
+         if(buildMat)then
+            elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) +
+     &      RW%RESIDU(1:nbPhiE)
+         endif
+
+         elRHS(FINDEX:LINDEX) = 
+     &   elRHS(FINDEX:LINDEX) -
+     &   RW%RESIDU(1:nbPhiE)*H(VINDEX)
+
+! CONSTRUCTION DU TERME A_61
+         call DZEROS(nbPhiE, RW%RESIDU(1:nbPhiE))
+
+         do k = 1, nbQuad
+            RW%RESIDU(1:nbPhiE) =
+     &      RW%RESIDU(1:nbPhiE) -
+     &      Uk(2,k)*PhiH(n,k)*EMmuk(k)*weight(k)*
+     &      PhiE(1:nbPhiE,k)
+         enddo 
+         RW%RESIDU(1:nbPhiE)=RW%RESIDU(1:nbPhiE)*ABS(jac)*A
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+         FINDEX = EOffset + 2*nbPhiE + 1
+         LINDEX = EOffset + 3*nbPhiE
+         CINDEX = HOffset + n
+         VINDEX = n
+
+         if(buildMat)then
+            elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) +
+     &      RW%RESIDU(1:nbPhiE)
+         endif
+
+         elRHS(FINDEX:LINDEX) = 
+     &   elRHS(FINDEX:LINDEX) -
+     &   RW%RESIDU(1:nbPhiE)*H(VINDEX)
+
+! CONSTRUCTION DU TERME A_62
+         call DZEROS(nbPhiE, RW%RESIDU(1:nbPhiE))
+
+         do k = 1, nbQuad
+            RW%RESIDU(1:nbPhiE) =
+     &      RW%RESIDU(1:nbPhiE) +
+     &      Uk(1,k)*PhiH(n,k)*EMmuk(k)*weight(k)*
+     &      PhiE(1:nbPhiE,k)
+         enddo 
+         RW%RESIDU(1:nbPhiE)=RW%RESIDU(1:nbPhiE)*ABS(jac)*A
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+         FINDEX = EOffset + 2*nbPhiE + 1
+         LINDEX = EOffset + 3*nbPhiE
+         CINDEX = HOffset + nbPhiH + n
+         VINDEX = nbPhiH + n
+
+         if(buildMat)then
+            elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) +
+     &      RW%RESIDU(1:nbPhiE)
+         endif
+
+         elRHS(FINDEX:LINDEX) = 
+     &   elRHS(FINDEX:LINDEX) -
+     &   RW%RESIDU(1:nbPhiE)*H(VINDEX)
+         
+      enddo
+     
+      
+      err = OK()
+      return 
+      end subroutine EMDGOhm  
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine EMDGVTimeMassH
+     &  (
+     &  RW, ED, H, dHdt, BkPsiH, nbPsiH, Hk, DHkDt, Cj, EMmuk, A,  
+     &  nbQuad, weight, jac, buildMat, diff, elMat, elRHS, err
+     &  )
+      implicit none 
+! ARGUMENT(S)
+      type(EMResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: dHdt
+      double precision, dimension(:), intent(in)      :: H
+      double precision, dimension(:,:,:), intent(in)  :: BkPsiH
+      integer, intent(in)                             :: nbPsiH
+      double precision, dimension(:,:), intent(in)    :: Hk
+      double precision, dimension(:,:), intent(in)    :: DHkDt      
+      double precision, intent(in)                    :: Cj
+      double precision, dimension(:), intent(in)      :: EMmuk
+      double precision, intent(in)                    :: A
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err 
+
+! VARIABLE(S)
+      integer                                   :: k            = 0
+      integer                                   :: n            = 0
+      integer                                   :: HOffset      = 0
+      integer                                   :: LINDEX       = 0 
+      integer                                   :: FINDEX       = 0
+      integer                                   :: CINDEX       = 0 
+      
+! INITIALISATION
+      HOffset = 0
+
+! CONSTRUCTION DU TERME DE MASSE
+      do n = 1, nbPsiH
+         call DZEROS(nbPsiH, RW%RESIDU(1:nbPsiH))
+
+         do k = 1, nbQuad
+            RW%RESIDU(1:nbPsiH) =
+     &      RW%RESIDU(1:nbPsiH) +
+     &       (BkPsiH(n,1,k)*BkPsiH(1:nbPsiH,1,k)   
+     &      + BkPsiH(n,2,k)*BkPsiH(1:nbPsiH,2,k)   
+     &      + BkPsiH(n,3,k)*BkPsiH(1:nbPsiH,3,k))*EMmuk(k)*weight(k)
+         enddo 
+         RW%RESIDU(1:nbPsiH) = RW%RESIDU(1:nbPsiH)*ABS(jac)*A
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+         FINDEX = HOffset + 1
+         LINDEX = HOffset + nbPsiH
+         CINDEX = HOffset + n
+         if(buildMat)then
+            elMat(FINDEX:LINDEX,CINDEX) = elMat(FINDEX:LINDEX,CINDEX)
+     &                                  + RW%RESIDU(1:nbPsiH)*Cj
+         endif
+
+! AJOUT AU MEMBRE DE DROITE ELEMENTAIRE
+         elRHS(FINDEX:LINDEX) = elRHS(FINDEX:LINDEX) 
+     &                        - RW%RESIDU(1:nbPsiH)*dHdt(n)
+      enddo 
+  
+      err = OK()
+      return
+      end subroutine EMDGVTimeMassH    
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine EMDGVCurlE
+     &  (
+     &  RW, ED, H, BkPsiH, nbPsiH, E, CurlPsiE, nbPsiE, EMrhok, A, 
+     &  nbQuad, weight, jac, buildMat, diff, elMat, elRHS, err
+     &  )
+      implicit none 
+! ARGUMENT(S)
+      type(EMResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: H
+      double precision, dimension(:,:,:), intent(in)  :: BkPsiH
+      integer, intent(in)                             :: nbPsiH
+      double precision, dimension(:), intent(in)      :: E
+      double precision, dimension(:,:,:), intent(in)  :: CurlPsiE
+      integer, intent(in)                             :: nbPsiE
+      double precision, dimension(:), intent(in)      :: EMrhok
+      double precision, intent(in)                    :: A
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err 
+
+! VARIABLE(S)
+      integer                                   :: k            = 0
+      integer                                   :: n            = 0
+      integer                                   :: FINDEX       = 0
+      integer                                   :: LINDEX       = 0
+      integer                                   :: CINDEX       = 0
+      integer                                   :: VINDEX       = 0 
+      integer                                   :: HOffset      = 0
+      integer                                   :: EOffset      = 0 
+
+! INITIALISATION
+      HOffset = 0
+      EOffset = nbPsiH 
+
+
+      do n = 1, nbPsiE
+
+! CONSTRUCTION DE CurlPsi_ij*Psi_ij
+         call DZEROS(nbPsiH, RW%RESIDU(1:nbPsiH))
+         do k = 1, nbQuad
+            RW%RESIDU(1:nbPsiH) =
+     &      RW%RESIDU(1:nbPsiH) +
+     &      (CurlPsiE(n,1,k)*BkPsiH(1:nbPsiH,1,k) +
+     &       CurlPsiE(n,2,k)*BkPsiH(1:nbPsiH,2,k) + 
+     &       CurlPsiE(n,3,k)*BkPsiH(1:nbPsiH,3,k))
+     &      *weight(k)
+         enddo 
+         RW%RESIDU(1:nbPsiH)=RW%RESIDU(1:nbPsiH)*ABS(jac)*A
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+         FINDEX = HOffset + 1
+         LINDEX = HOffset + nbPsiH
+         CINDEX = EOffset + n
+         VINDEX = n 
+
+         if(buildMat)then
+            elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) +
+     &      RW%RESIDU(1:nbPsiH)
+         endif
+
+         elRHS(FINDEX:LINDEX) = 
+     &   elRHS(FINDEX:LINDEX) -
+     &   RW%RESIDU(1:nbPsiH)*E(VINDEX)
+
+
+      enddo
+
+      err = OK()
+      return
+      end subroutine EMDGVCurlE
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine EMDGVCurlH
+     &  (
+     &  RW, ED, H, CurlPsiH, nbPsiH, E, BkPsiE, nbPsiE, EMrhok, A, 
+     &  nbQuad, weight, jac, buildMat, diff, elMat, elRHS, err
+     &  )
+      implicit none 
+! ARGUMENT(S)
+      type(EMResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: H
+      double precision, dimension(:,:,:), intent(in)  :: CurlPsiH
+      integer, intent(in)                             :: nbPsiH
+      double precision, dimension(:), intent(in)      :: E
+      double precision, dimension(:,:,:), intent(in)  :: BkPsiE
+      integer, intent(in)                             :: nbPsiE
+      double precision, dimension(:), intent(in)      :: EMrhok
+      double precision, intent(in)                    :: A
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err 
+
+! VARIABLE(S)
+      integer                                   :: k            = 0
+      integer                                   :: n            = 0
+      integer                                   :: FINDEX       = 0
+      integer                                   :: LINDEX       = 0
+      integer                                   :: CINDEX       = 0
+      integer                                   :: VINDEX       = 0 
+      integer                                   :: HOffset      = 0
+      integer                                   :: EOffset      = 0 
+
+! INITIALISATION
+      HOffset = 0
+      EOffset = nbPsiH 
+
+
+      do n = 1, nbPsiH
+
+! CONSTRUCTION DE CurlPsi_ij*Psi_ij
+         call DZEROS(nbPsiE, RW%RESIDU(1:nbPsiE))
+
+         do k = 1, nbQuad
+            RW%RESIDU(1:nbPsiE) =
+     &      RW%RESIDU(1:nbPsiE) -
+     &      (CurlPsiH(n,1,k)*BkPsiE(1:nbPsiE,1,k) +
+     &       CurlPsiH(n,2,k)*BkPsiE(1:nbPsiE,2,k) + 
+     &       CurlPsiH(n,3,k)*BkPsiE(1:nbPsiE,3,k))
+     &      *weight(k)*EMrhok(k)
+         enddo 
+         RW%RESIDU(1:nbPsiE)=RW%RESIDU(1:nbPsiE)*ABS(jac)*A
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+         FINDEX = EOffset + 1
+         LINDEX = EOffset + nbPsiE
+         CINDEX = HOffset + n
+         VINDEX = n 
+
+         if(buildMat)then
+            elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) +
+     &      RW%RESIDU(1:nbPsiE)
+         endif
+
+         elRHS(FINDEX:LINDEX) = 
+     &   elRHS(FINDEX:LINDEX) -
+     &   RW%RESIDU(1:nbPsiE)*H(VINDEX)
+
+
+      enddo
+
+      err = OK()
+      return
+      end subroutine EMDGVCurlH
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine EMDGVMassE
+     &  (
+     &  RW, ED, E, BkPsiE, nbPsiE, nbPsiH, A, nbQuad, 
+     &  weight, jac, buildMat, diff, elMat, elRHS, err
+     &  )
+      implicit none 
+! ARGUMENT(S)
+      type(EMResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: E
+      double precision, dimension(:,:,:), intent(in)  :: BkPsiE
+      integer, intent(in)                             :: nbPsiE
+      integer, intent(in)                             :: nbPsiH
+      double precision, intent(in)                    :: A
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err 
+
+! VARIABLE(S)
+      integer                                   :: k            = 0
+      integer                                   :: n            = 0
+      integer                                   :: FINDEX       = 0
+      integer                                   :: LINDEX       = 0
+      integer                                   :: CINDEX       = 0
+      integer                                   :: VINDEX       = 0
+      integer                                   :: EOffset      = 0
+
+! INITIALISATION
+      EOffset = nbPsiH
+
+! CONSTRUCTION DU TERME DE MASSE
+      do n = 1, nbPsiE
+         call DZEROS(nbPsiE, RW%RESIDU(1:nbPsiE))
+
+         do k = 1, nbQuad
+            RW%RESIDU(1:nbPsiE) =
+     &      RW%RESIDU(1:nbPsiE) +
+     &       (BkPsiE(n,1,k)*BkPsiE(1:nbPsiE,1,k)   
+     &      + BkPsiE(n,2,k)*BkPsiE(1:nbPsiE,2,k)   
+     &      + BkPsiE(n,3,k)*BkPsiE(1:nbPsiE,3,k))*weight(k)
+         enddo 
+         RW%RESIDU(1:nbPsiE)=RW%RESIDU(1:nbPsiE)*ABS(jac)*A
+         
+! AJOUT A LA MATRICE ELEMENTAIRE
+         FINDEX = EOffset + 1
+         LINDEX = EOffset + nbPsiE
+         CINDEX = EOffset + n
+         VINDEX = n
+
+         if(buildMat)then
+            elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) +
+     &      RW%RESIDU(1:nbPsiE)
+         endif
+
+         elRHS(FINDEX:LINDEX) = 
+     &   elRHS(FINDEX:LINDEX) -
+     &   RW%RESIDU(1:nbPsiE)*E(VINDEX)
+
+      enddo
+
+      err = OK()
+      return
+      end subroutine EMDGVMassE
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine EMVNumFluxH
+     &  (
+     &  RW, ED, H, FaceDDLH, PsiH2D, nbPsiH, E, FaceDDLE, PsiE2D,  
+     &  nbPsiE, A, elNbFace, FaceNormal, nbQuad2D, weight2D, FaceJac2D,  
+     &  BndFace, elMat, elRHS, err
+     &  )
+      implicit none 
+! ARGUMENTS
+      type(EMResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: H
+      double precision, dimension(:,:), intent(in)    :: FaceDDLH
+      double precision, dimension(:,:,:,:), intent(in):: PsiH2D
+      integer, intent(in)                             :: nbPsiH
+      double precision, dimension(:), intent(in)      :: E
+      double precision, dimension(:,:), intent(in)    :: FaceDDLE
+      double precision, dimension(:,:,:,:), intent(in):: PsiE2D
+      integer, intent(in)                             :: nbPsiE
+      double precision, intent(in)                    :: A      
+      integer, intent(in)                             :: elNbFace
+      double precision, dimension(:,:), intent(in)    :: FaceNormal
+      integer, intent(in)                             :: nbQuad2D
+      double precision, dimension(:), intent(in)      :: Weight2D
+      double precision, dimension(:), intent(in)      :: FaceJac2D
+      logical, dimension(:), intent(in)               :: BndFace
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err  
+
+! VARIABLES
+      integer                                     :: i 
+      integer                                     :: n 
+      integer                                     :: k 
+      integer                                     :: LINDEX
+      integer                                     :: CINDEX 
+      integer                                     :: FINDEX
+      integer                                     :: VINDEX 
+      integer                                     :: HOffset      = 0
+      integer                                     :: EOffset      = 0  
+
+! INITIALISATION
+      HOffset = 0
+      EOffset = nbPsiH
+
+      do i = 1, elNbFace
+
+! COMPOSANTE DU FLUX POUR CHAMP ELECTRIQUE
+        do n = 1, nbPsiE
+    
+          call DZEROS(nbPsiH, RW%RESIDU(1:nbPsiH))
+          do k = 1, nbQuad2D
+!   INTEGRATION DE PsiE_j*PsiH_i
+            RW%RESIDU(1:nbPsiH) = 
+     &        RW%RESIDU(1:nbPsiH) +
+     &        0.5d0*(
+     &        (
+     &         FaceNormal(i,2)*PsiE2D(i,n,3,k) -
+     &         FaceNormal(i,3)*PsiE2D(i,n,2,k)
+     &        )*PsiH2D(i,1:nbPsiH,1,k) +
+     &        (
+     &         FaceNormal(i,3)*PsiE2D(i,n,1,k) -
+     &         FaceNormal(i,1)*PsiE2D(i,n,3,k)
+     &        )*PsiH2D(i,1:nbPsiH,2,k) +
+     &        (
+     &         FaceNormal(i,1)*PsiE2D(i,n,2,k) -
+     &         FaceNormal(i,2)*PsiE2D(i,n,1,k)
+     &        )*PsiH2D(i,1:nbPsiH,3,k)
+     &              )*weight2D(k) 
+
+          enddo
+
+          RW%RESIDU(1:nbPsiH) = RW%RESIDU(1:nbPsiH)*
+     &                           abs(FaceJac2D(i))*A 
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+          FINDEX = HOffset + 1
+          LINDEX = HOffset + nbPsiH
+          CINDEX = EOffset +  n
+          VINDEX =  n
+
+          elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) -
+     &      RW%RESIDU(1:nbPsiH)
+
+          elRHS(FINDEX:LINDEX) = 
+     &      elRHS(FINDEX:LINDEX) +
+     &      RW%RESIDU(1:nbPsiH)*E(VINDEX)
+     &      - RW%RESIDU(1:nbPsiH)*FaceDDLE(n,i)
+
+
+        enddo      
+
+! COMPOSANTE DU FLUX POUR LE CHAMP MAGNETIQUE 
+        do n = 1, nbPsiH
+     
+          call DZEROS(nbPsiH, RW%RESIDU(1:nbPsiH))
+          do k = 1, nbQuad2D
+!   INTEGRATION DE PsiH_j*PsiH_i
+            RW%RESIDU(1:nbPsiH) = 
+     &        RW%RESIDU(1:nbPsiH) +
+     &        0.5d0*(
+     &        (
+     &         -PsiH2D(i,n,1,k) + FaceNormal(i,1)*
+     &          (FaceNormal(i,1)*PsiH2D(i,n,1,k) +
+     &           FaceNormal(i,2)*PsiH2D(i,n,2,k) + 
+     &           FaceNormal(i,3)*PsiH2D(i,n,3,k))
+     &        )*PsiH2D(i,1:nbPsiH,1,k) +
+     &        (
+     &         -PsiH2D(i,n,2,k) + FaceNormal(i,2)*
+     &          (FaceNormal(i,1)*PsiH2D(i,n,1,k) +
+     &           FaceNormal(i,2)*PsiH2D(i,n,2,k) + 
+     &           FaceNormal(i,3)*PsiH2D(i,n,3,k))
+     &        )*PsiH2D(i,1:nbPsiH,2,k) +
+     &        (
+     &         -PsiH2D(i,n,3,k) + FaceNormal(i,3)*
+     &          (FaceNormal(i,1)*PsiH2D(i,n,1,k) +
+     &           FaceNormal(i,2)*PsiH2D(i,n,2,k) + 
+     &           FaceNormal(i,3)*PsiH2D(i,n,3,k))
+     &        )*PsiH2D(i,1:nbPsiH,3,k) 
+     &              )*weight2D(k) 
+
+          enddo
+
+          RW%RESIDU(1:nbPsiH) = RW%RESIDU(1:nbPsiH)*
+     &                            abs(FaceJac2D(i))*A 
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+          FINDEX = HOffset + 1
+          LINDEX = HOffset + nbPsiH
+          CINDEX = HOffset + n
+          VINDEX = n
+
+          elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) -
+     &      RW%RESIDU(1:nbPsiH)
+
+          elRHS(FINDEX:LINDEX) = 
+     &      elRHS(FINDEX:LINDEX) +
+     &     RW%RESIDU(1:nbPsiH)*H(VINDEX)
+     &      - RW%RESIDU(1:nbPsiH)*FaceDDLH(n,i)
+
+     
+        enddo     
+      enddo
+
+      err = OK()
+      return
+
+      end subroutine EMVNumFluxH
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine EMVNumFluxE
+     &  (
+     &  RW, ED, H, FaceDDLH, PsiH2D, nbPsiH, E, FaceDDLE, PsiE2D,  
+     &  nbPsiE, A, elNbFace, FaceNormal, nbQuad2D, weight2D, FaceJac2D, 
+     &  BndFace, elMat, elRHS, err
+     &  )
+      implicit none 
+! ARGUMENTS
+      type(EMResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:), intent(in)      :: H
+      double precision, dimension(:,:), intent(in)    :: FaceDDLH
+      double precision, dimension(:,:,:,:), intent(in):: PsiH2D
+      integer, intent(in)                             :: nbPsiH
+      double precision, dimension(:), intent(in)      :: E
+      double precision, dimension(:,:), intent(in)    :: FaceDDLE
+      double precision, dimension(:,:,:,:), intent(in):: PsiE2D
+      integer, intent(in)                             :: nbPsiE
+      double precision, intent(in)                    :: A      
+      integer, intent(in)                             :: elNbFace
+      double precision, dimension(:,:), intent(in)    :: FaceNormal
+      integer, intent(in)                             :: nbQuad2D
+      double precision, dimension(:), intent(in)      :: Weight2D
+      double precision, dimension(:), intent(in)      :: FaceJac2D
+      logical, dimension(:), intent(in)               :: BndFace
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err  
+
+! VARIABLES
+      integer                                     :: i 
+      integer                                     :: n 
+      integer                                     :: k 
+      integer                                     :: LINDEX
+      integer                                     :: CINDEX 
+      integer                                     :: FINDEX
+      integer                                     :: VINDEX
+      integer                                     :: HOffset      = 0
+      integer                                     :: EOffset      = 0  
+
+! INITIALISATION
+      HOffset = 0
+      EOffset = nbPsiH
+
+      do i = 1, elNbFace  
+
+! COMPOSANTE DU FLUX POUR CHAMP MAGNETIQUE
+        do n = 1, nbPsiH
+   
+          call DZEROS(nbPsiE, RW%RESIDU(1:nbPsiE))
+          do k = 1, nbQuad2D
+!   INTEGRATION DE PsiE_j*PsiH_i
+            RW%RESIDU(1:nbPsiE) = 
+     &        RW%RESIDU(1:nbPsiE) +
+     &        0.5d0*(
+     &        (
+     &         FaceNormal(i,2)*PsiH2D(i,n,3,k) -
+     &         FaceNormal(i,3)*PsiH2D(i,n,2,k)
+     &        )*PsiE2D(i,1:nbPsiE,1,k) +
+     &        (
+     &         FaceNormal(i,3)*PsiH2D(i,n,1,k) -
+     &         FaceNormal(i,1)*PsiH2D(i,n,3,k)
+     &        )*PsiE2D(i,1:nbPsiE,2,k) +
+     &        (
+     &         FaceNormal(i,1)*PsiH2D(i,n,2,k) -
+     &         FaceNormal(i,2)*PsiH2D(i,n,1,k)
+     &        )*PsiE2D(i,1:nbPsiE,3,k)
+     &              )*weight2D(k) 
+          enddo
+
+          RW%RESIDU(1:nbPsiE) = RW%RESIDU(1:nbPsiE)*
+     &                              abs(FaceJac2D(i))*A 
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+          FINDEX = EOffset + 1
+          LINDEX = EOffset + nbPsiE
+          CINDEX = HOffset + n
+          VINDEX = n
+
+          elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) +
+     &      RW%RESIDU(1:nbPsiE)
+
+          elRHS(FINDEX:LINDEX) = 
+     &    elRHS(FINDEX:LINDEX) -
+     &    RW%RESIDU(1:nbPsiE)*H(VINDEX)
+     &    + RW%RESIDU(1:nbPsiE)*FaceDDLH(n,i)
+
+        enddo      
+
+! COMPOSANTE DU FLUX POUR CHAMP ELECTRIQUE 
+        do n = 1, nbPsiE
+     
+          call DZEROS(nbPsiE, RW%RESIDU(1:nbPsiE))
+          do k = 1, nbQuad2D
+!   INTEGRATION DE PhiE_j*PhiH_i
+            RW%RESIDU(1:nbPsiE) = 
+     &        RW%RESIDU(1:nbPsiE) +
+     &        0.5d0*(
+     &        (
+     &         -PsiE2D(i,n,1,k) + FaceNormal(i,1)*
+     &          (FaceNormal(i,1)*PsiE2D(i,n,1,k) +
+     &           FaceNormal(i,2)*PsiE2D(i,n,2,k) + 
+     &           FaceNormal(i,3)*PsiE2D(i,n,3,k))
+     &        )*PsiE2D(i,1:nbPsiE,1,k) +
+     &        (
+     &         -PsiE2D(i,n,2,k) + FaceNormal(i,2)*
+     &          (FaceNormal(i,1)*PsiE2D(i,n,1,k) +
+     &           FaceNormal(i,2)*PsiE2D(i,n,2,k) + 
+     &           FaceNormal(i,3)*Psie2D(i,n,3,k))
+     &        )*PsiE2D(i,1:nbPsiE,2,k) +
+     &        (
+     &         -PsiE2D(i,n,3,k) + FaceNormal(i,3)*
+     &          (FaceNormal(i,1)*PsiE2D(i,n,1,k) +
+     &           FaceNormal(i,2)*PsiE2D(i,n,2,k) + 
+     &           FaceNormal(i,3)*PsiE2D(i,n,3,k))
+     &        )*PsiE2D(i,1:nbPsiE,3,k) 
+     &              )*weight2D(k) 
+          enddo
+
+          RW%RESIDU(1:nbPsiE) = RW%RESIDU(1:nbPsiE)*
+     &                              abs(FaceJac2D(i))*A 
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+          FINDEX = EOffset + 1
+          LINDEX = EOffset + nbPsiE
+          CINDEX = EOffSet + n
+          VINDEX = n
+
+          elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) -
+     &      RW%RESIDU(1:nbPsiE)
+       
+          elRHS(FINDEX:LINDEX) = 
+     &      elRHS(FINDEX:LINDEX) +
+     &    RW%RESIDU(1:nbPsiE)*E(VINDEX)
+     &    - RW%RESIDU(1:nbPsiE)*FaceDDLE(n,i)
+
+
+        enddo   
+      enddo
+
+      err = OK()
+      return
+
+      end subroutine EMVNumFluxE
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine EMDGVForce
+     &  (
+     &  RW, ED, PsiH, nbPsiH, Forcek, A, nbQuad, weight, jac, 
+     &  buildMat, diff, elMat, elRHS, err
+     &  )
+      implicit none 
+! ARGUMENT(S)
+      type(EMResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:,:,:), intent(in)  :: PsiH
+      integer, intent(in)                             :: nbPsiH
+      double precision, dimension(:,:), intent(in)    :: Forcek
+      double precision, intent(in)                    :: A
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err 
+
+! VARIABLE(S)
+      integer                                   :: i            = 0
+      integer                                   :: k            = 0
+      integer                                   :: n            = 0
+      integer                                   :: FINDEX       = 0
+      integer                                   :: LINDEX       = 0
+      integer                                   :: CINDEX       = 0
+      integer                                   :: HOffset      = 0
+      integer                                   :: ELDOF        = 0
+      double precision                          :: norm1
+      double precision                          :: normInf
+
+! INITIALISATION
+      HOffset = 0
+
+! VERIFICATION
+      norm1 = 0.0d0
+      do k = 1, nbQuad
+         norm1 = norm1 
+     &         + ABS(Forcek(1,k))
+     &         + ABS(Forcek(2,k))
+     &         + ABS(Forcek(3,k))
+      enddo
+      if(norm1 == 0.0d0)then
+         err = OK()
+         return
+      endif
+
+! CONSTRUCTION DU TERME DE FORCE EXTERNE
+      RW%RESIDU(1:nbPsiH) = 0.0d0
+
+      do k = 1, nbQuad
+         RW%RESIDU(1:nbPsiH) = RW%RESIDU(1:nbPsiH)
+     &                       + (Forcek(1,k)*PsiH(1:nbPsiH,1,k)
+     &                       +  Forcek(2,k)*PsiH(1:nbPsiH,2,k)
+     &                       +  Forcek(3,k)*PsiH(1:nbPsiH,3,k)
+     &                         )*weight(k)
+      enddo      
+      RW%RESIDU(1:nbPsiH) = RW%RESIDU(1:nbPsiH)*ABS(jac)*A
+      
+      FINDEX = HOffset + 1
+      LINDEX = HOffset + nbPsiH
+      
+      elRHS(FINDEX:LINDEX) = elRHS(FINDEX:LINDEX) + RW%RESIDU(1:nbPsiH)
+
+      err = OK()
+      return
+      end subroutine EMDGVForce
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine EMDGVOhm
+     &  (
+     &  RW, ED, Uk, H, BkPsiH, nbPsiH, BkPsiE, nbPsiE, EMmuk, A, 
+     &  nbQuad, weight, jac, buildMat, diff, elMat, elRHS, err
+     &  )
+      implicit none 
+! ARGUMENT(S)
+      type(EMResiduWorkspace), intent(inout)          :: RW
+      type(ElementData), intent(in)                   :: ED
+      double precision, dimension(:,:), intent(in)    :: Uk
+      double precision, dimension(:), intent(in)      :: H
+      double precision, dimension(:,:,:), intent(in)  :: BkPsiH
+      integer, intent(in)                             :: nbPsiH
+      double precision, dimension(:,:,:), intent(in)  :: BkPsiE
+      integer, intent(in)                             :: nbPsiE
+      double precision, dimension(:), intent(in)      :: EMmuk
+      double precision, intent(in)                    :: A
+      integer, intent(in)                             :: nbQuad
+      double precision, dimension(:), intent(in)      :: weight
+      double precision, intent(in)                    :: jac
+      logical, intent(in)                             :: buildMat
+      logical, intent(in)                             :: diff
+      double precision, dimension(:,:), intent(inout) :: elMat
+      double precision, dimension(:), intent(inout)   :: elRHS
+      integer, intent(out)                            :: err
+! VARIABLE(S)
+      integer                                   :: k            = 0
+      integer                                   :: n            = 0
+      integer                                   :: FINDEX       = 0
+      integer                                   :: LINDEX       = 0
+      integer                                   :: CINDEX       = 0
+      integer                                   :: VINDEX       = 0 
+      integer                                   :: HOffset      = 0
+      integer                                   :: EOffset      = 0 
+
+! INITIALISATION
+      HOffset = 0
+      EOffset = nbPsiH 
+
+! CALCUL DU TERME DE FORCE DE OHM
+
+      do n = 1, nbPsiH
+
+! CONSTRUCTION DE (U X Psi_ij)*Psi_ij
+         call DZEROS(nbPsiE, RW%RESIDU(1:nbPsiE))
+
+         do k = 1, nbQuad
+            RW%RESIDU(1:nbPsiE) =
+     &      RW%RESIDU(1:nbPsiE) +
+     &      (( 
+     &      Uk(2,k)*BkPsiH(n,3,k)-Uk(3,k)*BkPsiH(n,2,k)
+     &      )*BkPsiE(1:nbPsiE,1,k) +
+     &      ( 
+     &      Uk(3,k)*BkPsiH(n,1,k)-Uk(1,k)*BkPsiH(n,3,k)
+     &      )*BkPsiE(1:nbPsiE,2,k) + 
+     &      ( 
+     &      Uk(1,k)*BkPsiH(n,2,k)-Uk(2,k)*BkPsiH(n,1,k)
+     &      )*BkPsiE(1:nbPsiE,3,k))
+     &      *weight(k)*EMmuk(k)
+         enddo 
+         RW%RESIDU(1:nbPsiE)=RW%RESIDU(1:nbPsiE)*ABS(jac)*A
+
+! AJOUT A LA MATRICE ELEMENTAIRE
+         FINDEX = EOffset + 1
+         LINDEX = EOffset + nbPsiE
+         CINDEX = HOffset + n
+         VINDEX = n 
+
+         if(buildMat)then
+            elMat(FINDEX:LINDEX, CINDEX) = 
+     &      elMat(FINDEX:LINDEX, CINDEX) +
+     &      RW%RESIDU(1:nbPsiE)
+         endif
+
+         elRHS(FINDEX:LINDEX) = 
+     &   elRHS(FINDEX:LINDEX) -
+     &   RW%RESIDU(1:nbPsiE)*H(VINDEX)
+
+
+      enddo
+      
+      err = OK()
+      return 
+      end subroutine EMDGVOhm  
 !======================================================================!
 !                                                                      !
 !======================================================================!

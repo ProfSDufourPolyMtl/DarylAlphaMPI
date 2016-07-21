@@ -436,6 +436,9 @@
       case('NEDELECI0')
          getNbPsi = 6
 
+      case('NEDELECI0DG')
+         getNbPsi = 6
+
       case('RAVTHOM1')
          getNbPsi = 4
 
@@ -460,6 +463,9 @@
       err = OK()
       select case(trim(PsiType))
       case('NEDELECI0')
+         getPsiDeg = 1
+
+      case('NEDELECI0DG')
          getPsiDeg = 1
          
       case('RAVTHOM1')
@@ -862,6 +868,23 @@
          do n = 1, 6 
             VI%BkPsi(n,:,:) = VI%BkPsi(n,:,:)*efSign(n)
          enddo 
+
+      case('NEDELECI0DG')
+         call evalBkNIGrad(VI%NI, Bk, err)      
+         call getNI(VI%NI, VI%Phi, err)
+         call getBkNIGrad(VI%NI, VI%BkGradPhi, err)      
+         
+         do n = 1, VI%nbPoint
+            call NEDELECI0
+     &      (
+     &      VI%Phi(:,n),VI%BkGradPhi(:,:,n),VI%BkPsi(:,:,n),err
+     &      )
+         enddo    
+ 
+! ORIENTATION DES FONCTIONS TESTS
+         do n = 1, 6 
+            VI%BkPsi(n,:,:) = VI%BkPsi(n,:,:)*efSign(n)
+         enddo 
          
       case('RAVTHOM1')
          call evalBkNIGrad(VI%NI, Bk, err)      
@@ -935,6 +958,23 @@
          do n = 1, 6 
             VI%BkGradPsi(n,:,:,:) = VI%BkGradPsi(n,:,:,:)*efSign(n)
          enddo    
+
+      case('NEDELECI0DG')
+         call evalBkNIGrad(VI%NI, Bk, err)
+         call getNI(VI%NI, VI%Phi, err)
+         call getBkNIGrad(VI%NI, VI%BkGradPhi, err)   
+      
+         do n = 1, VI%nbPoint
+            call NEDELECI0Grad
+     &      (
+     &      VI%Phi(:,n),VI%BkGradPhi(:,:,n),VI%BkGradPsi(:,:,:,n),err
+     &      )
+         enddo 
+
+! ORIENTATION DES FONCTIONS TESTS
+         do n = 1, 6 
+            VI%BkGradPsi(n,:,:,:) = VI%BkGradPsi(n,:,:,:)*efSign(n)
+         enddo    
          
       case('RAVTHOM1')
          call evalBkNIGrad(VI%NI, Bk, err)
@@ -993,6 +1033,23 @@
 ! CORPS DE LA FONCTION
       select case(trim(VI%PsiType))
       case('NEDELECI0')
+         call evalBkNIGrad(VI%NI, Bk, err)
+         call getNI(VI%NI, VI%Phi, err)
+         call getBkNIGrad(VI%NI, VI%BkGradPhi, err)   
+      
+         do n = 1, VI%nbPoint
+            call NEDELECI0Curl
+     &      (
+     &      VI%Phi(:,n),VI%BkGradPhi(:,:,n),VI%BkCurlPsi(:,:,n),err
+     &      )
+         enddo    
+         
+! ORIENTATION DES FONCTIONS TESTS
+         do n = 1, 6 
+            VI%BkCurlPsi(n,:,:) = VI%BkCurlPsi(n,:,:)*efSign(n)
+         enddo  
+
+      case('NEDELECI0DG')
          call evalBkNIGrad(VI%NI, Bk, err)
          call getNI(VI%NI, VI%Phi, err)
          call getBkNIGrad(VI%NI, VI%BkGradPhi, err)   
@@ -1091,6 +1148,19 @@
      &      VI%Phi(:,n),VI%GradPhi(:,:,n),VI%Psi(:,:,n),err
      &      )
          enddo
+
+      case('NEDELECI0DG')
+         call evalNI(VI%NI, Point, nbPoint, err)
+         call evalNIGrad(VI%NI, Point, nbPoint, err)         
+         call getNI(VI%NI, VI%Phi, err)
+         call getNIGrad(VI%NI, VI%GradPhi, err)
+         
+         do n = 1, nbPoint
+            call NEDELECI0
+     &      (
+     &      VI%Phi(:,n),VI%GradPhi(:,:,n),VI%Psi(:,:,n),err
+     &      )
+         enddo
          
       case('RAVTHOM1')
          call evalNI(VI%NI, Point, nbPoint, err)
@@ -1152,6 +1222,19 @@
 ! AIGUILLAGE VERS LA BONNE FONCTION D'INTERPOLATION
       select case(trim(VI%PsiType))
       case('NEDELECI0')
+         call evalNI(VI%NI, Point, nbPoint, err)
+         call evalNIGrad(VI%NI, Point, nbPoint, err)
+         call getNI(VI%NI, VI%Phi, err)
+         call getNIGrad(VI%NI, VI%GradPhi, err)
+         
+         do n = 1, nbPoint
+            call NEDELECI0Grad
+     &      (
+     &      VI%Phi(:,n),VI%GradPhi(:,:,n),VI%GradPsi(:,:,:,n),err
+     &      )
+         enddo
+
+      case('NEDELECI0DG')
          call evalNI(VI%NI, Point, nbPoint, err)
          call evalNIGrad(VI%NI, Point, nbPoint, err)
          call getNI(VI%NI, VI%Phi, err)
@@ -1225,6 +1308,19 @@
 ! AIGUILLAGE VERS LA BONNE FONCTION D'INTERPOLATION
       select case(trim(VI%PsiType))
       case('NEDELECI0')
+         call evalNI(VI%NI, Point, nbPoint, err)
+         call evalNIGrad(VI%NI, Point, nbPoint, err)
+         call getNI(VI%NI, VI%Phi, err)
+         call getNIGrad(VI%NI, VI%GradPhi, err)
+         
+         do n = 1, nbPoint
+            call NEDELECI0Curl
+     &      (
+     &      VI%Phi(:,n),VI%GradPhi(:,:,n),VI%CurlPsi(:,:,n),err
+     &      )
+         enddo
+
+      case('NEDELECI0DG')
          call evalNI(VI%NI, Point, nbPoint, err)
          call evalNIGrad(VI%NI, Point, nbPoint, err)
          call getNI(VI%NI, VI%Phi, err)
@@ -1318,6 +1414,9 @@
 ! "CONVERSION"
       select case(trim(PsiType))
       case('NEDELECI0')
+         PsiToPhi = 'P1LAGR'
+
+      case('NEDELECI0DG')
          PsiToPhi = 'P1LAGR'
       
       case('RAVTHOM1')

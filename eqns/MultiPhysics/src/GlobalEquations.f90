@@ -132,6 +132,12 @@
       double precision, dimension(:), pointer   :: Weight2D     =>NULL()
       double precision                          :: absJac2D     = 0
 
+! CONNECTION A LA QUADRATURE 1D
+      integer                                   :: nbQuad1D     = 0
+      double precision, dimension(:,:), pointer :: Quad1D       =>NULL()
+      double precision, dimension(:), pointer   :: Weight1D     =>NULL()
+      double precision                          :: absJac1D     = 0
+
 ! INFORMATIONS SUR LES FACES NECESSAIRE A DG 
       logical                                   :: isDGP2
       double precision,dimension(:,:,:),pointer :: FaceElCoord  =>NULL()
@@ -145,6 +151,7 @@
       double precision, dimension(:,:),pointer  :: FaceDW       =>NULL()
       integer, dimension(:,:), pointer          :: FaceIW       =>NULL()
       double precision,dimension(:,:,:,:),pointer::FaceDDLNeighb=>NULL()
+      logical, dimension(:,:), pointer          :: isVarFaceInt =>NULL()
       
 ! POINTS DE Quad SUR L'ELEMENT COURANT 
       double precision, dimension(:,:), pointer :: Quad3DK      =>NULL()
@@ -161,8 +168,6 @@
       double precision                          :: mass         = 0.0d0
       double precision, dimension(3)            :: vols         = 0.0d0
       
-      
- 
       end type SharedData
 !======================================================================!
 !                                                                      !
@@ -425,7 +430,8 @@
       
 ! LE CHAMP MAGNETIQUE
 ! INTERPOLANT
-      type(VectInterp)                             :: HVI      
+      type(VectInterp)                             :: HVI    
+      type(VectInterp)                             :: HVI2D      
       integer                                      :: nbPsiH    = 0
       double precision, dimension(:,:,:), pointer  :: PsiH      =>NULL()
       double precision, dimension(:,:,:), pointer  :: BkPsiH    =>NULL()  
@@ -433,6 +439,7 @@
       double precision, dimension(:,:,:), pointer  :: BkCurlPsiH=>NULL()
       double precision,dimension(:,:,:,:),pointer  :: GradPsiH  =>NULL()
       double precision,dimension(:,:,:,:),pointer  :: BkGradPsiH=>NULL()
+      double precision, dimension(:,:,:,:),pointer :: PsiH2D    =>NULL()
 
 ! COEFFICIENTS
       double precision,dimension(:), pointer       :: H         =>NULL()               
@@ -475,6 +482,18 @@
       double precision, dimension(:,:,:), pointer :: GradPhiE   =>NULL()      
       double precision, dimension(:,:,:), pointer ::BkGradPhiE  =>NULL()
       double precision, dimension(:,:,:), pointer :: PhiE2D     =>NULL()
+
+! INTERPOLANT
+      type(VectInterp)                             :: EVI      
+      type(VectInterp)                             :: EVI2D        
+      integer                                      :: nbPsiE    = 0
+      double precision, dimension(:,:,:), pointer  :: PsiE      =>NULL()
+      double precision, dimension(:,:,:), pointer  :: BkPsiE    =>NULL()  
+      double precision, dimension(:,:,:), pointer  :: CurlPsiE  =>NULL()
+      double precision, dimension(:,:,:), pointer  :: BkCurlPsiE=>NULL()
+      double precision,dimension(:,:,:,:),pointer  :: GradPsiE  =>NULL()
+      double precision,dimension(:,:,:,:),pointer  :: BkGradPsiE=>NULL()
+      double precision, dimension(:,:,:,:),pointer :: PsiE2D    =>NULL()
 
 ! COEFFICIENTS 
       double precision, dimension(:), pointer     :: E          =>NULL()
@@ -790,6 +809,10 @@
       SD%nbQuad2D = getQuadNbPoint(SD%QD, 2, err)
       call getQuadPoint(SD%QD, 2, SD%Quad2D,err)
       call getQuadWeight(SD%QD, 2, SD%Weight2D,err)     
+
+      SD%nbQuad1D = getQuadNbPoint(SD%QD, 1, err)
+      call getQuadPoint(SD%QD, 1, SD%Quad1D,err)
+      call getQuadWeight(SD%QD, 1, SD%Weight1D,err)    
       
       if(err==0) allocate(SD%Quad3DK(3,MAXQUAD), stat=err)
       if(err /= 0) then 
@@ -815,6 +838,8 @@
       if(err==0) allocate(SD%FaceIW(MAXQUAD,MAXQUAD), stat=err)
       if(err==0) 
      &  allocate(SD%FaceDDLNeighb(3,3,MAXNBELDOF,SD%elNbFace), stat=err)
+      if(err==0) 
+     &  allocate(SD%isVarFaceInt(MAXELVAR,SD%elNbFace), stat=err)
       if(err /= 0) then 
          err = MEMORY_ERR()
          message = 'memoire insuffisante'
@@ -852,6 +877,10 @@
       nullify(SD%TSD)
       nullify(SD%Quad3D)
       nullify(SD%Quad2D)
+      nullify(SD%Quad1D)
+      nullify(SD%Weight3D)
+      nullify(SD%Weight2D)
+      nullify(SD%Weight1D) 
       nullify(SD%PhiP1)
       
       deallocate(SD%elMAt);            nullify(SD%elMat)
@@ -871,6 +900,7 @@
       deallocate(SD%FaceDW);           nullify(SD%FaceDW)
       deallocate(SD%FaceIW);           nullify(SD%FaceIW)
       deallocate(SD%FaceDDLNeighb);    nullify(SD%FaceDDLNeighb)
+      deallocate(SD%isVarFaceInt);     nullify(SD%isVarFaceInt)
       deallocate(SD%DSEND_BUF);        nullify(SD%DSEND_BUF)
       deallocate(SD%DRECV_BUF);        nullify(SD%DRECV_BUF)
 
@@ -1555,9 +1585,10 @@
       if(getVarDOF(SD%ED, 'H', err)>0)then
          PhiType = getVarInterpType(SD%ED,'H',err)
          call newVI(EM%HVI, SD%Quad3D,SD%nbQuad3D,PhiType,err)
+         call newVI(EM%HVI2D,SD%Quad3D,SD%nbQuad2D,PhiType,err)
          EM%nbPsiH = getNbVI(EM%HVI)
       endif
-      
+
 ! COEFFICIENTS
       allocate(EM%H(MAXNBELDOF),stat=err)
       if(err==0) allocate(EM%dHdT(MAXNBELDOF),stat=err)
@@ -1600,6 +1631,8 @@
 ! COEFFICIENTS     
       if(err==0) 
      &      allocate(EM%PhiH2D(SD%elNbFace,MAXNBELDOF,MAXQUAD),stat=err)
+      if(err==0) 
+     &    allocate(EM%PsiH2D(SD%elNbFace,MAXNBELDOF,3,MAXQUAD),stat=err)
 
 ! CHAMP ELECTRIQUE
 ! INTERPOLANT
@@ -1610,6 +1643,16 @@
          EM%nbPhiE = getNbNI(EM%ENI)
          call newNI(EM%ENI2D, SD%Quad3D, SD%nbQuad2D, PhiType, err)
       endif
+
+! INTERPOLANT
+      EM%nbPsiE = 0
+      if(getVarDOF(SD%ED, 'E', err)>0)then
+         PhiType = getVarInterpType(SD%ED,'E',err)
+         call newVI(EM%EVI, SD%Quad3D,SD%nbQuad3D,PhiType,err)
+         call newVI(EM%EVI2D, SD%Quad3D,SD%nbQuad2D,PhiType,err)
+         EM%nbPsiE = getNbVI(EM%EVI)
+      endif
+
       
 ! COEFFICIENTS      
       allocate(EM%E(MAXNBELDOF), stat=err)
@@ -1617,6 +1660,8 @@
 
       if(err==0) 
      &      allocate(EM%PhiE2D(SD%elNbFace,MAXNBELDOF,MAXQUAD),stat=err)
+      if(err==0) 
+     &    allocate(EM%PsiE2D(SD%elNbFace,MAXNBELDOF,3,MAXQUAD),stat=err)
 
 ! QUANTITES INTERPOLEES      
       if(err==0) allocate(EM%Ek(3,MAXQUAD), stat=err)
@@ -1674,6 +1719,7 @@
 ! INTERPOLANT
       if(getVarDOF(SD%ED, 'H', err)>0)then
          call delVI(EM%HVI, err)
+         call delVI(EM%HVI2D, err)
       endif
       
 ! COEFFICIENTS
@@ -1704,12 +1750,19 @@
       endif
       
       deallocate(EM%PhiH2D);        nullify(EM%PhiH2D)
+      deallocate(EM%PsiH2D);        nullify(EM%PsiH2D)  
 
 ! LE CHAMP ELECTRIQUE
 ! INTERPOLANT
       if(getVarDOF(SD%ED, 'E1', err)>0)then
         call delNI(EM%ENI, err)
         call delNI(EM%ENI2D, err)
+      endif
+     
+! INTERPOLANT
+      if(getVarDOF(SD%ED, 'E', err)>0)then
+         call delVI(EM%EVI, err)
+         call delVI(EM%EVI2D, err)
       endif
       
 ! COEFFICIENTS
@@ -1721,6 +1774,7 @@
       deallocate(EM%dEkdt);         nullify(EM%dEkdt)
       deallocate(EM%GradEk);        nullify(EM%GradEk)
       deallocate(EM%PhiE2D);        nullify(EM%PhiE2D)
+      deallocate(EM%PsiE2D);        nullify(EM%PsiE2D)
                
 ! PROPRIETES PHYSIQUES  
       deallocate(EM%muk);           nullify(EM%muk)
@@ -2024,6 +2078,7 @@
      &  MP%EM, MP%SD, EMOhm, EMExtForce, EMMixed, EMRegul, EMeps, EMDG,
      &  err
      &  )
+
       if(err /= 0) return
 
       call PorousMediaInitialize(MP%PM, MP%SD, PMExtForce, err)
@@ -4486,7 +4541,8 @@
      
             call Resistivity
      &      (
-     &      SD%PD, SD%nbQuad3D, i, ElTag, EM%CurlHk, EM%rhok(:,i), err
+     &      SD%PD, SD%nbQuad3D, i, ElTag, EM%CurlHk, EM%rhok(:,i), 
+     &      HT%Tk, EM%Hk, EM%muk(:,i),  err
      &      )
       
             if(diff)then
@@ -5575,7 +5631,7 @@ CONTRAITES DE COURRANTS
       GLBnbElement = getMeshGlbNbElement(MP%SD%MD, err)            
       GLBNBDOF     = getMeshGlbNbDOF(MP%SD%MD, err)
       GLBnbOptDOF  = getMeshGlbnbOptDOF(MP%SD%MD, err)
-      
+   
       call MPI_DVECT_WGT_EXPAND_REDUCE
      &  (
      &  SOL, nbDOF, EXPAND, WEIGHT, MP%SD%DSEND_BUF, MP%SD%DRECV_BUF,  
@@ -6595,7 +6651,8 @@ CONTRAITES DE COURRANTS
                   call Resistivity
      &            (
      &            MP%SD%PD, MP%SD%nbQuad3D, i, ElTag, MP%EM%CurlHk, 
-     &            MP%EM%rhok(:,i), err
+     &            MP%EM%rhok(:,i), MP%HT%Tk, MP%EM%Hk, MP%EM%muk(:,i),
+     &            err
      &            )
                enddo 
                
@@ -7306,9 +7363,10 @@ CONTRAITES DE COURRANTS
 ! INITIALISATION
       from = 'SolutionInitialize'
       call MPI_COMM_RANK(MPI_COMM_WORLD,rank,err)
-       
+
 ! CHARGEMENT DE LA SOLUITON INITIALE  
       call SetInitialSolution(MP%SD%MD, SOL(1)%DP, err)
+
       if(err /= 0) then
          err = FAILURE()
          message = 'SetInitialSolution'
@@ -7612,6 +7670,9 @@ CONTRAITES DE COURRANTS
       integer                                 :: elNbFaceVert
       integer                                 :: idum 
       integer                                 :: ind 
+      integer                                 :: idum1 
+      integer                                 :: idum2 
+      integer                                 :: idum3 
       integer                                 :: i 
       integer                                 :: j 
       integer                                 :: k 
@@ -7627,17 +7688,26 @@ CONTRAITES DE COURRANTS
       integer, dimension(16)                  :: inflowTag
       integer, dimension(6,4)                 :: FaceNod 
       integer, dimension(4), parameter        :: NodExclu  = (/4,3,1,2/)
+      integer, dimension(4,3)                 :: Face2Edge
+      double precision, dimension(3)          :: vect 
+      double precision, dimension(3)          :: coord
+      double precision, dimension(3)          :: dtmp
       integer, dimension(:,:,:), pointer      :: Neighbor  => NULL()  
       integer, dimension(:,:), pointer        :: TagFace   => NULL()        
       integer, dimension(:,:), pointer        ::elFaceGraph=> NULL()
+      integer, dimension(:,:), pointer        ::ElEdgeGraph=> NULL()
+      integer, dimension(:,:), pointer        :: connect   => NULL()
       double precision                        :: ddum 
       double precision                        :: jac 
       double precision                        :: val 
       double precision                        :: FMAX 
       double precision                        :: FMIN 
       double precision,dimension(:,:),pointer :: Phi2D
+      double precision,dimension(:,:,:),pointer:: BkGradPhi2D  
+      double precision,dimension(:,:,:),pointer:: Psi2D
       character(len=5)                        :: var 
       logical                                 :: GO 
+      logical                                 :: ldum 
       character(len=32)                       :: message 
       character(len=8)                        :: from 
       integer                                 :: rank
@@ -7647,6 +7717,7 @@ CONTRAITES DE COURRANTS
       type(TransportData), pointer            :: TR
       type(PorousMediaData), pointer          :: PM
       type(ElectroMagData), pointer           :: EM
+      type(HeatData), pointer                 :: HT
 
 !     FONCTIONS
       double precision                        :: DNRM2
@@ -7663,6 +7734,7 @@ CONTRAITES DE COURRANTS
       TR => MP%TR
       PM => MP%PM
       EM => MP%EM 
+      HT => MP%HT
 
 ! INFORMATION SUR LE MAILLAGE
       nbGeoNode = getMeshNbGeoNode(SD%MD, err)
@@ -7672,6 +7744,23 @@ CONTRAITES DE COURRANTS
       FaceNod(1:6,2) = (/1,2,4,5,8,9/)
       FaceNod(1:6,3) = (/2,3,4,6,9,10/)
       FaceNod(1:6,4) = (/1,3,4,8,7,10/)
+
+! ON CONSTRUIT LA TABLE DE CORRESPONDANCE ENTRE LES FACES ET LES DDLS 
+! EDGE VECTORIAUX 
+! EX. Face2Edge(i,j) : LA FACE i CONTIENT LE EDGE j
+! SELON LES TABLES ElFaceGraph et ElEdgeGraph
+      Face2Edge(1,1)  = 1 
+      Face2Edge(1,2)  = 2 
+      Face2Edge(1,3)  = 3 
+      Face2Edge(2,1)  = 1 
+      Face2Edge(2,2)  = 4 
+      Face2Edge(2,3)  = 5 
+      Face2Edge(3,1)  = 2 
+      Face2Edge(3,2)  = 5
+      Face2Edge(3,3)  = 6 
+      Face2Edge(4,1)  = 3 
+      Face2Edge(4,2)  = 4 
+      Face2Edge(4,3)  = 6
 
 ! ACQUISITION DES TAGS DE INFLOW
       nbInflowTag = getnbInflowTag(err)
@@ -7685,6 +7774,7 @@ CONTRAITES DE COURRANTS
 ! ATTENTION : ON PERMET 16 FACES, SI VOUS VOULEZ PLUS, CHANGEZ LA 
 !             DIMENSION DE inflowTag
       call getInflowTag(inflowTag, nbInflowTag, err)
+      call getMeshConnect(SD%MD, connect, err)
       
 !----------------------------------------------------------------------!
 !                        INFORMATIONS SUR ELEMENT
@@ -8086,7 +8176,7 @@ CONTRAITES DE COURRANTS
             call getMeshFluxTable
      &          (
      &           SD%MD, var, e, SD%elNbFace, TR%nbPhiF,  
-     &           SD%FaceIW(1:TR%nbPhiF,1:SD%elNbFace), err
+     &           SD%FaceIW(1:TR%nbPhiF,1:SD%elNbFace), .false., err
      &          )
 
             do n = 1, SD%elNbFace 
@@ -8351,7 +8441,7 @@ CONTRAITES DE COURRANTS
                 call getMeshFluxTable
      &               (
      &           SD%MD, var, e, SD%elNbFace, FD%nbPhiTij,  
-     &           SD%FaceIW(1:FD%nbPhiTij,1:SD%elNbFace), err
+     &           SD%FaceIW(1:FD%nbPhiTij,1:SD%elNbFace), .false., err
      &               )
 
                 do n = 1, SD%elNbFace 
@@ -8794,7 +8884,7 @@ CONTRAITES DE COURRANTS
                 call getMeshFluxTable
      &               (
      &           SD%MD, var, e, SD%elNbFace, FD%nbPhiTij,  
-     &           SD%FaceIW(1:FD%nbPhiTij,1:SD%elNbFace), err
+     &           SD%FaceIW(1:FD%nbPhiTij,1:SD%elNbFace), .false., err
      &               )
 
                 do n = 1, SD%elNbFace 
@@ -9116,6 +9206,27 @@ CONTRAITES DE COURRANTS
           endif 
         endif 
       endif
+      
+!----------------------------------------------------------------------!
+!                       LA TEMPERATURE 
+
+      if(getVarDOF(SD%ED,'T',err)>0)then
+! LES COEFFICIENTS 
+         call getElVarCoef(SD%ED,'T',SD%elNumbr,SOL,HT%T,err)
+
+! TRANSFORMATION DES INTERPOLANTS
+         call evalBkNIGrad(HT%TNI, SD%Bk, err)
+
+! INTERPOLATION DE LA TEMPERATURE
+         call InterpNI(HT%TNI, HT%T, HT%Tk, err)
+
+! INTERPOLATION DU GRADIENT DE TEMPERATURE
+         call InterpBkNIGrad(HT%TNI, HT%T, HT%GradTk, err)
+
+! INTERPOLATION DU LAPLACIEN 
+         call InterpBkNIdivGrad(HT%TNI,HT%T,HT%DivGradTk,err)
+      endif
+
 
 !----------------------------------------------------------------------!
 !                    EQUATIONS DE MAXWELL FORME MIXTE
@@ -9210,6 +9321,15 @@ CONTRAITES DE COURRANTS
 
 ! ON CHERCHE LES INDICES DES NOEUDS DES ELEMENTS PARTAGEANT UNE FACE 
 ! CORRESPONDANTES AU NOEUD DE L'ELEMENT COURANT
+! ON INITIALISE LE VECTEUR isBndFaceCdn QUI SERT A IDENTIFIER LES 
+! INTEGRALES AUX BORDS A CONSIDERER. ON CONSIDERE L'ORDRE SUIVANT
+! [H1 H2 H3 E1 E2 E3]
+        do i = 1, 6
+          do j = 1, SD%elNbFace
+            SD%isVarFaceInt(i,j) = .true.
+          enddo 
+        enddo 
+
         j = 1 
         do i = 1, 3
           var = 'H1' 
@@ -9222,7 +9342,7 @@ CONTRAITES DE COURRANTS
      &            EM%nbPhiH,SD%FaceDDLNeighb(i,1,1:EM%nbPhiH,k)
      &           )
 
-! ON INITIALISE A L'EQUIVALENT D'UNE CONDITION DE NEUMANN 
+! ON INITIALISE A L'EQUIVALENT D'UNE CONDITION DE NEUMANN NON
             r = (i-1)*EM%nbPhiH + 1
             s = (i)*EM%nbPhiH
             SD%FaceDDLNeighb(i,1,1:EM%nbPhiH,k) = EM%H(r:s)
@@ -9231,7 +9351,7 @@ CONTRAITES DE COURRANTS
           call getMeshFluxTable
      &         (
      &          SD%MD, var, e, SD%elNbFace, EM%nbPhiH,  
-     &          SD%FaceIW(1:EM%nbPhiH,1:SD%elNbFace), err
+     &          SD%FaceIW(1:EM%nbPhiH,1:SD%elNbFace), .false., err
      &          )
 
           do n = 1, SD%elNbFace 
@@ -9259,10 +9379,12 @@ CONTRAITES DE COURRANTS
                 if(flag/=0)then
                         SD%FaceDDLNeighb(i,1,idum,n) = val 
                         SD%FaceIW(50,idum) = flag
+                        SD%isVarFaceInt(i,n) = .true.
                 endif
               endif
 
-              if(flag ==0)then 
+              if(flag == 0)then 
+!                 SD%isVarFaceInt(i,n) = .true.
                 ind = SD%FaceIW(idum,n)
                 if(ind>0)then
                   SD%FaceDDLNeighb(i,1,idum,n) = SOL(ind)
@@ -9306,7 +9428,7 @@ CONTRAITES DE COURRANTS
      &            EM%nbPhiE,SD%FaceDDLNeighb(i,2,1:EM%nbPhiE,k)
      &           )
 
-! ON INITIALISE A L'EQUIVALENT D'UNE CONDITION DE NEUMANN 
+! ON INITIALISE A L'EQUIVALENT D'UNE CONDITION DE NEUMANN NON
             r = (i-1)*EM%nbPhiE + 1
             s = (i)*EM%nbPhiE
             SD%FaceDDLNeighb(i,2,1:EM%nbPhiE,k) = EM%E(r:s)
@@ -9315,7 +9437,7 @@ CONTRAITES DE COURRANTS
           call getMeshFluxTable
      &         (
      &          SD%MD, var, e, SD%elNbFace, EM%nbPhiE,  
-     &          SD%FaceIW(1:EM%nbPhiE,1:SD%elNbFace), err
+     &          SD%FaceIW(1:EM%nbPhiE,1:SD%elNbFace), .false., err
      &          )
 
           do n = 1, SD%elNbFace 
@@ -9333,11 +9455,12 @@ CONTRAITES DE COURRANTS
                   if(flag/=0)then
                         SD%FaceDDLNeighb(i,2,idum,n) = val 
                         SD%FaceIW(50,idum) = flag
-
+!                         SD%isVarFaceInt(i+3,n) = .true.
                   endif
                 endif
                 
                 if(flag ==0)then 
+!                   SD%isVarFaceInt(i+3,n) = .true.
                   ind = SD%FaceIW(idum,n)
                   if(ind>0)then
                     SD%FaceDDLNeighb(i,2,idum,n) = SOL(ind)
@@ -9382,60 +9505,60 @@ CONTRAITES DE COURRANTS
           call Resistivity
      &         (
      &          SD%PD, SD%nbQuad3D, i, ElTag, EM%CurlHk, 
-     &          EM%rhok(:,i), err
+     &          EM%rhok(:,i), HT%Tk, EM%Hk, EM%muk(:,i), err
      &         )
 
 ! SUR LES FACES 
-          do j = 1, SD%elNbFace    
-            call Permeability
-     &           (
-     &            SD%PD, SD%nbQuad2D, i, ElTag, EM%muk2D(j,:,i), err
-     &           )
+!           do j = 1, SD%elNbFace    
+!             call Permeability
+!      &           (
+!      &            SD%PD, SD%nbQuad2D, i, ElTag, EM%muk2D(j,:,i), err
+!      &           )
             
-            call evalNI
-     &           (
-     &            EM%HNI2D, SD%FaceQuad2D(j,1:3,1:SD%nbQuad2D), 
-     &            SD%nbQuad2D, err
-     &           )
-! ON EVALUE LE CurlH SUR LA FACE DANS EM%CurlHk
-            call VectInterpBkNICurl(EM%HNI2D, EM%H, EM%CurlHk, err)
+!             call evalNI
+!      &           (
+!      &            EM%HNI2D, SD%FaceQuad2D(j,1:3,1:SD%nbQuad2D), 
+!      &            SD%nbQuad2D, err
+!      &           )
+! ! ON EVALUE LE CurlH SUR LA FACE DANS EM%CurlHk
+!             call VectInterpBkNICurl(EM%HNI2D, EM%H, EM%CurlHk, err)
 
-            call Resistivity
-     &           (
-     &            SD%PD, SD%nbQuad2D, i, ElTag, EM%CurlHk,  
-     &            EM%rhok2D(j,:,i), err
-     &           )
+!             call Resistivity
+!      &           (
+!      &            SD%PD, SD%nbQuad2D, i, ElTag, EM%CurlHk,  
+!      &            EM%rhok2D(j,:,i), err
+!      &           )
 
-! POUR P-CURL NON LINEAIRE
-! NORMALEMENT POUR PLUSIEURS MATERIAUX IL FAUT CHERCHER LE ELTAG DE L'ELEMENT VOISIN
-! PARTAGEANT LA FACE : POUR LE FAIRE, IL FAUT ALLER JOUER DANS FLUXEXTTABLE DANS MESH
-! ET COMMUNIQUER LE NUMERO DES ELEMENTS VOISINS... C EST QUAND MEME BEAUCOUP DE TRAVAIL
-! DANS LA VERSION PARALLELE A CAUSE DES DIFFERENTS DOMAINES ET DES DEUX NIVEAUX DE 
-! NUMEROTATION DES ELEMENTS. ICI, ON CONSIDERE UN SEUL MATERIAU 
-            r = 1 
-            s = EM%nbPhiH
-            SD%FaceDW(1,r:s) = SD%FaceDDLNeighb(1,1,1:EM%nbPhiH,j)
-            r = EM%nbPhiH + 1 
-            s = 2*EM%nbPhiH 
-            SD%FaceDW(1,r:s) = SD%FaceDDLNeighb(2,1,1:EM%nbPhiH,j)
-            r = 2*EM%nbPhiH + 1 
-            s = 3*EM%nbPhiH 
-            SD%FaceDW(1,r:s) = SD%FaceDDLNeighb(3,1,1:EM%nbPhiH,j)
+! ! POUR P-CURL NON LINEAIRE
+! ! NORMALEMENT POUR PLUSIEURS MATERIAUX IL FAUT CHERCHER LE ELTAG DE L'ELEMENT VOISIN
+! ! PARTAGEANT LA FACE : POUR LE FAIRE, IL FAUT ALLER JOUER DANS FLUXEXTTABLE DANS MESH
+! ! ET COMMUNIQUER LE NUMERO DES ELEMENTS VOISINS... C EST QUAND MEME BEAUCOUP DE TRAVAIL
+! ! DANS LA VERSION PARALLELE A CAUSE DES DIFFERENTS DOMAINES ET DES DEUX NIVEAUX DE 
+! ! NUMEROTATION DES ELEMENTS. ICI, ON CONSIDERE UN SEUL MATERIAU 
+!             r = 1 
+!             s = EM%nbPhiH
+!             SD%FaceDW(1,r:s) = SD%FaceDDLNeighb(1,1,1:EM%nbPhiH,j)
+!             r = EM%nbPhiH + 1 
+!             s = 2*EM%nbPhiH 
+!             SD%FaceDW(1,r:s) = SD%FaceDDLNeighb(2,1,1:EM%nbPhiH,j)
+!             r = 2*EM%nbPhiH + 1 
+!             s = 3*EM%nbPhiH 
+!             SD%FaceDW(1,r:s) = SD%FaceDDLNeighb(3,1,1:EM%nbPhiH,j)
 
-            call VectInterpBkNICurl
-     &           (
-     &            EM%HNI2D, SD%FaceDW(1,1:3*EM%nbPhiH), 
-     &            EM%CurlHk, err
-     &           )
-            call Resistivity
-     &           (
-     &            SD%PD, SD%nbQuad2D, i, ElTag, EM%CurlHk,  
-     &            EM%rhokStar2D(j,:,i), err
-     &           )
+!             call VectInterpBkNICurl
+!      &           (
+!      &            EM%HNI2D, SD%FaceDW(1,1:3*EM%nbPhiH), 
+!      &            EM%CurlHk, err
+!      &           )
+!             call Resistivity
+!      &           (
+!      &            SD%PD, SD%nbQuad2D, i, ElTag, EM%CurlHk,  
+!      &            EM%rhokStar2D(j,:,i), err
+!      &           )
 
-          enddo
-! ON REEVALUE EM%CurlBk SUR L'ELEMENT (CA PERMET D'EVITER D'ALLOUER UN AUTRE VECTEUR) 
-          call VectInterpBkNICurl(EM%HNI, EM%H, EM%CurlHk, err)
+!           enddo
+! ! ON REEVALUE EM%CurlBk SUR L'ELEMENT (CA PERMET D'EVITER D'ALLOUER UN AUTRE VECTEUR) 
+!           call VectInterpBkNICurl(EM%HNI, EM%H, EM%CurlHk, err)
 
         enddo  
  
@@ -9456,30 +9579,30 @@ CONTRAITES DE COURRANTS
           call PseudoConcMerge(SD%nbQuad3D, TR%FHatk, idum, EM%muk) 
           call PseudoConcMerge(SD%nbQuad3D, TR%FHatk, idum, EM%rhok) 
 
-          do i = 1, SD%elNbFace 
-            call evalNI
-     &           (
-     &            TR%FNI2D, TR%phiF2D(i,1:TR%nbPhiF,1:SD%nbQuad2D), 
-     &            SD%nbQuad2D, err
-     &           ) 
+!           do i = 1, SD%elNbFace 
+!             call evalNI
+!      &           (
+!      &            TR%FNI2D, TR%phiF2D(i,1:TR%nbPhiF,1:SD%nbQuad2D), 
+!      &            SD%nbQuad2D, err
+!      &           ) 
 
-            do j = 1, MAX(SD%nbFluid - 1,1)
-              call InterpNI
-     &             (
-     &              TR%FNI2D, TR%FHat(:,j), TR%FHatk(:,j), err
-     &             )
-            enddo
+!             do j = 1, MAX(SD%nbFluid - 1,1)
+!               call InterpNI
+!      &             (
+!      &              TR%FNI2D, TR%FHat(:,j), TR%FHatk(:,j), err
+!      &             )
+!             enddo
 
-            call PseudoConcMerge
-     &           (
-     &            SD%nbQuad2D, TR%FHatk, idum, EM%muk2D(i,:,:)
-     &           )
-            call PseudoConcMerge
-     &           (
-     &            SD%nbQuad2D, TR%FHatk, idum, EM%rhok2D(i,:,:)
-     &           )
+!             call PseudoConcMerge
+!      &           (
+!      &            SD%nbQuad2D, TR%FHatk, idum, EM%muk2D(i,:,:)
+!      &           )
+!             call PseudoConcMerge
+!      &           (
+!      &            SD%nbQuad2D, TR%FHatk, idum, EM%rhok2D(i,:,:)
+!      &           )
 
-          enddo
+!           enddo
 
         endif
 
@@ -9510,7 +9633,7 @@ CONTRAITES DE COURRANTS
             call DZEROS(idum, SD%elMat(1:idum,j))
         enddo
         call DZEROS(idum, SD%elRHS(1:idum))
-        call MaxwellDG 
+        call MaxwellDGNodal
      &   (
      &   EM%RW, SD%ED, EM%H, EM%dHdt, EM%PhiH, EM%BkGradPhiH, 
      &   EM%nbPhiH, EM%Hk, EM%dHkdt, SD%FaceDDLNeighb(:,1,:,:),  
@@ -9521,7 +9644,8 @@ CONTRAITES DE COURRANTS
      &   SD%unsteady, SOLCj, time, EM%Ohm, EM%ExtForce, EM%ExtForcek, 
      &   SD%Adim, SD%nbQuad3D, SD%Weight3D, SD%absJac3D, SD%elNbFace, 
      &   SD%FaceNormal, SD%nbQuad2D, SD%Weight2D, SD%FaceJac2D, 
-     &   SD%BndFace, .true., .false., SD%elMat, SD%elRHS, err
+     &   SD%BndFace, .true., .false., SD%elMat, SD%elRHS, 
+     &   SD%isVarFaceInt, err
      &   )
 
 ! RESOLUTION 
@@ -9565,6 +9689,15 @@ CONTRAITES DE COURRANTS
         i = 3*EM%nbPhiH + k
         j = 3*EM%nbPhiH + l 
         SD%FaceDW(1,i:j) = EM%E(k:l) + SD%FaceDW(3,i:j)
+! L 
+        if(EM%Mixed)then
+          k = 1 
+          l = EM%nbPhiL 
+          i = 3*(EM%nbPhiH+EM%nbPhiE) + k
+          j = 3*(EM%nbPhiH+EM%nbPhiE) + l 
+          SD%FaceDW(1,i:j) = EM%L(k:l) + SD%FaceDW(3,i:j)
+        endif 
+
 
 ! POST-PROCESSING
 ! CALCUL DE LA NORME DU RESIDU
@@ -9643,16 +9776,421 @@ CONTRAITES DE COURRANTS
 
       endif 
 
+!----------------------------------------------------------------------!
+!          EQUATIONS DE MAXWELL FORMULATION MIXTE - VECTORIEL
+      if(getVarDOF(SD%ED, 'H', err)>0 .and. EM%isDG)then 
+
+! L'ORIENTATION DES ARRETES
+         SD%elEdgeSign(1:elNbEdge) = EdgeVectSign(SD%ED,SD%elVertInd)
+
+! ACQUISITION DE LA TABLE elEdgeGraph
+         call getElEdgeGraph(SD%ED, elEdgeGraph, err)
+! LES COEFFICIENTS 
+         call getElVarCoef(SD%ED,'H',SD%elNumbr,SOL,EM%H,err)
+         
+! TRANSFORMATION DES INTERPOLANTS
+         call evalBkVI(EM%HVI, SD%Bk, SD%elEdgeSign, err)
+         call evalBkVIGrad(EM%HVI, SD%Bk, SD%elEdgeSign, err)
+         call evalBkVICurl(EM%HVI, SD%Bk, SD%elEdgeSign, err)
+
+         call getBkVI(EM%HVI, EM%BkPsiH, err)
+         call getBkVIGrad(EM%HVI, EM%BkGradPsiH, err)
+         call getBkVICurl(EM%HVI, EM%BkCurlPsiH, err)
+         
+! LES COEFFICIENTS 
+         call getElVarCoef(SD%ED,'E',SD%elNumbr,SOL,EM%E,err)
+         
+! TRANSFORMATION DES INTERPOLANTS
+         call evalBkVI(EM%EVI, SD%Bk, SD%elEdgeSign, err)
+         call evalBkVIGrad(EM%EVI, SD%Bk, SD%elEdgeSign, err)
+         call evalBkVICurl(EM%EVI, SD%Bk, SD%elEdgeSign, err)
+
+         call getBkVI(EM%EVI, EM%BkPsiE, err)
+         call getBkVIGrad(EM%EVI, EM%BkGradPsiE, err)
+         call getBkVICurl(EM%EVI, EM%BkCurlPsiE, err)
+
+
+! CAS TRANSITOIRE
+        if(SD%Unsteady)then
+            call getElVarCoef
+     &      (
+     &      SD%ED,'H',SD%elNumbr,dSOLdt,EM%dHdt,err
+     &      )
+
+            call getElVarCoef
+     &      (
+     &      SD%ED,'E',SD%elNumbr,dSOLdt,EM%dEdt,err
+     &      )
+
+! INTERPOLATION DE LA DERIVEE 
+            call InterpBkVI(EM%HVI,EM%dHdt,EM%dHkdt,err)
+            call InterpBkVI(EM%EVI,EM%dEdt,EM%dEkdt,err)
+        endif 
+
+! ON CHERCHE LES INDICES DES NOEUDS DES ELEMENTS PARTAGEANT UNE FACE 
+! CORRESPONDANTES AU NOEUD DE L'ELEMENT COURANT
+        j = 1 
+        var = 'H' 
+        do k = 1, SD%elNbFace
+          call DZEROS
+     &         (
+     &            EM%nbPsiH,SD%FaceDDLNeighb(1,1,1:EM%nbPsiH,k)
+     &         )
+
+! ON INITIALISE A L'EQUIVALENT D'UNE CONDITION DE NEUMANN HOMOGENE
+          r = 1
+          s = EM%nbPsiH 
+          SD%FaceDDLNeighb(1,1,1:EM%nbPsiH,k) = EM%H(r:s)
+        enddo
+
+        call getMeshFluxTable
+     &       (
+     &        SD%MD, var, e, SD%elNbFace, EM%nbPsiH,  
+     &        SD%FaceIW(1:EM%nbPsiH,1:SD%elNbFace), .true., err
+     &       )
+
+        do n = 1, SD%elNbFace 
+          flag = 0
+
+! NUMEROTATION DES ELEMENTS 
+          if(.not. go)then  
+            eA = Neighbor(e,n,1)
+            if(eA/=0)then 
+              RENUM(j) = eA  
+              j = j + 1
+            endif
+          endif
+              
+          do k = 1, 3 ! IL Y A TROIS EDGES PAR FACE 
+            idum = Face2Edge(n,k)
+            idum1 = elEdgeGraph(1,idum)
+            idum2 = elEdgeGraph(2,idum)
+! ON S'ASSURE DE L'ORIENTATION
+            if(connect(idum2,e)<connect(idum1,e))then 
+              idum3 = idum2 
+              idum2 = idum1
+              idum1 = idum3
+            endif 
+
+            if(SD%BndFace(n))then
+
+              call Dirichlet
+     &             (
+     &              var, TagFace(e,n), SD%elVert(1:3,idum1), 
+     &              time, flag, dtmp
+     &             )
+
+              if(flag/=0)then 
+                val = 0.0d0 
+                vect = SD%elVert(1:3,idum2) - SD%elVert(1:3,idum1)      
+                do r = 1, SD%nbQuad1D
+                  coord = SD%elVert(1:3,idum1) + SD%Quad1D(1,r)*vect     
+                  call Dirichlet
+     &                 (
+     &                  var, TagFace(e,n), coord, time, flag, dtmp
+     &                 )
+            
+                  val = val 
+     &                 + (vect(1)*dtmp(1)
+     &                 +  vect(2)*dtmp(2)
+     &                 +  vect(3)*dtmp(3))*SD%Weight1D(r)
+                enddo
+              endif 
+
+              if(flag/=0)then
+                SD%FaceDDLNeighb(1,1,idum,n) = val 
+                SD%FaceIW(50,idum) = flag
+              endif
+            endif
+
+            if(flag ==0)then 
+              ind = SD%FaceIW(idum,n)
+              if(ind>0)then
+                SD%FaceDDLNeighb(1,1,idum,n) = SOL(ind)
+              elseif(ind<0)then
+                ind = abs(ind)
+                SD%FaceDDLNeighb(1,1,idum,n) = ShareDDL(ind) 
+              else
+                err = INVALID_ARG_ERR()
+                call WriteErrMessage(err,  'DGElSolveur')
+                return 
+              endif
+            endif
+          enddo
+              
+! EVALUATION DE W SUR LES POINTS DE GAUSS DE LA FACE
+          call evalVI
+     &         (
+     &          EM%HVI2D, SD%FaceQuad2D(n,1:3,1:SD%nbQuad2D), 
+     &          SD%nbQuad2D, err
+     &         )
+
+          call evalBkVI(EM%HVI2D, SD%Bk, SD%elEdgeSign, err)
+          call getBkVI(EM%HVI2D, Psi2D, err)
+
+          do l = 1, EM%nbPsiH 
+            do k = 1, SD%nbQuad2D
+              EM%psiH2D(n,l,1:3,k) = Psi2D(l,1:3,k)
+            enddo 
+          enddo
+
+        enddo 
+
+        var = 'E'     
+        do k = 1, SD%elNbFace
+          call DZEROS
+     &         (
+     &          EM%nbPsiE,SD%FaceDDLNeighb(1,2,1:EM%nbPsiE,k)
+     &         )
+
+! ON INITIALISE A L'EQUIVALENT D'UNE CONDITION DE NEUMANN HOMOGENE
+          r = 1
+          s = EM%nbPsiE
+          SD%FaceDDLNeighb(1,2,1:EM%nbPsiE,k) = EM%E(r:s)
+        enddo
+
+        call getMeshFluxTable
+     &       (
+     &        SD%MD, var, e, SD%elNbFace, EM%nbPsiE,  
+     &        SD%FaceIW(1:EM%nbPsiE,1:SD%elNbFace), .true., err
+     &       )
+
+        do n = 1, SD%elNbFace 
+          flag = 0
+              
+          do k = 1, 3 ! IL Y A TROIS EDGES PAR FACE 
+            idum = Face2Edge(n,k)
+            idum1 = elEdgeGraph(1,idum)
+            idum2 = elEdgeGraph(2,idum)
+! ON S'ASSURE DE L'ORIENTATION
+            if(connect(idum2,e)<connect(idum1,e))then 
+              idum3 = idum2 
+              idum2 = idum1
+              idum1 = idum3
+            endif 
+
+            if(SD%BndFace(n))then
+
+              call Dirichlet
+     &             (
+     &              var, TagFace(e,n), SD%elVert(1:3,idum1), 
+     &              time, flag, dtmp
+     &             )
+
+              if(flag/=0)then 
+                val = 0.0d0 
+                vect = SD%elVert(1:3,idum2) - SD%elVert(1:3,idum1)      
+                do r = 1, SD%nbQuad1D
+                  coord = SD%elVert(1:3,idum1) + SD%Quad1D(1,r)*vect     
+                  call Dirichlet
+     &                 (
+     &                  var, TagFace(e,n), coord, time, flag, dtmp
+     &                 )
+            
+                  val = val 
+     &                 + (vect(1)*dtmp(1)
+     &                 +  vect(2)*dtmp(2)
+     &                 +  vect(3)*dtmp(3))*SD%Weight1D(r)
+                enddo
+              endif 
+
+              if(flag/=0)then
+                SD%FaceDDLNeighb(1,2,idum,n) = val 
+                SD%FaceIW(50,idum) = flag
+              endif
+            endif
+
+            if(flag ==0)then 
+              ind = SD%FaceIW(idum,n)
+              if(ind>0)then
+                SD%FaceDDLNeighb(1,2,idum,n) = SOL(ind)
+              elseif(ind<0)then
+                ind = abs(ind)
+                SD%FaceDDLNeighb(1,2,idum,n) = ShareDDL(ind) 
+              else
+                err = INVALID_ARG_ERR()
+                call WriteErrMessage(err,  'DGElSolveur')
+                return 
+              endif
+            endif
+          enddo
+              
+! EVALUATION DE W SUR LES POINTS DE GAUSS DE LA FACE
+          call evalVI
+     &         (
+     &          EM%EVI2D, SD%FaceQuad2D(n,1:3,1:SD%nbQuad2D), 
+     &          SD%nbQuad2D, err
+     &         )
+
+          call evalBkVI(EM%EVI2D, SD%Bk, SD%elEdgeSign, err)
+          call getBkVI(EM%EVI2D, Psi2D, err)
+
+          do l = 1, EM%nbPsiE 
+            do k = 1, SD%nbQuad2D
+              EM%psiE2D(n,l,1:3,k) = Psi2D(l,1:3,k)
+            enddo 
+          enddo
+
+        enddo
+
+! PROPRIETE PHYSIQUE
+! RECUPERATION DU TAG DE L'ELEMENT COURANT
+        ElTag = getMeshElTag(SD%MD,e,err)
+            
+        do i = 1, SD%nbFluid    
+          call Permeability
+     &         (
+     &          SD%PD, SD%nbQuad3D, i, ElTag, EM%muk(:,i), err
+     &         )
+     
+          call Resistivity
+     &         (
+     &          SD%PD, SD%nbQuad3D, i, ElTag, EM%CurlHk, 
+     &          EM%rhok(:,i), HT%Tk, EM%Hk, EM%muk(:,i),err
+     &         )
+
+        enddo  
+ 
+! PRISE EN COMPTE DE LA PSEUDO CONCENTRATION
+        if(SD%nbFluid > 1)then
+          idum = SD%nbFluid - 1
+          do i = 1, MAX(SD%nbFluid - 1,1)
+            var = 'F1'
+            if(i == 2) var = 'F2'
+
+            call getElVarCoef
+     &           (
+     &           SD%ED,var,SD%elNumbr,TR%SOLSTAR,TR%Fhat(:,i),err
+     &           )
+            call InterpNI(TR%FNI,TR%FHat(:,i),TR%FHatk(:,i),err)
+
+          enddo 
+          call PseudoConcMerge(SD%nbQuad3D, TR%FHatk, idum, EM%muk) 
+          call PseudoConcMerge(SD%nbQuad3D, TR%FHatk, idum, EM%rhok) 
+
+        endif
+
+! FORCES DEFINIES PAR L'UTILISATEUR
+! EVALUATION DE LA FORCE EN TOUT POINT DE GAUSS 
+        if(EM%ExtForce)then 
+          call MaxwellExtForce
+     &         (
+     &          SD%nbQuad3D, SD%Quad3DK, time, EM%ExtForcek
+     &         )
+
+! PROJECTION DU TERME DE FORCE AU SENS DE L2
+            call L2ProjectionVect
+     &           (
+     &            SD%elMat, SD%elRHS, SD%FaceDW(1:EM%nbPsiH,1),
+     &            SD%nbQuad3D, SD%weight3D, EM%HVI,  
+     &            EM%ExtForcek(1:3,:), EM%nbPsiH, EM%BkPsiH, err
+     &           )
+        endif    
+
+! ASSEMBLAGE 
+!   INITIALISATION 
+        idum = (EM%nbPsiH + EM%nbPsiE)
+        do j = 1, idum
+            call DZEROS(idum, SD%elMat(1:idum,j))
+        enddo
+        call DZEROS(idum, SD%elRHS(1:idum))
+        call MaxwellDGNedelec
+     &   (
+     &   EM%RW, SD%ED, EM%H, EM%dHdt, EM%BkPsiH, EM%BkCurlPsiH, 
+     &   EM%nbPsiH, EM%Hk, EM%dHkdt, SD%FaceDDLNeighb(1,1,:,:),  
+     &   EM%PsiH2D,EM%E,EM%dEdt,EM%BkPsiE,EM%BkCurlPsiE,EM%nbPsiE,EM%Ek, 
+     &   SD%FaceDDLNeighb(1,2,:,:), EM%PsiE2D, FD%PhiU, FD%BkGradPhiU, 
+     &   FD%nbPhiU, FD%Uk, FD%GradUk, EM%muk(:,1), EM%rhok(:,1), 
+     &   EM%muk2D(:,:,1), EM%rhok2D(:,:,1),  
+     &   SD%unsteady, SOLCj, time, EM%Ohm, EM%ExtForce, EM%ExtForcek, 
+     &   SD%Adim, SD%nbQuad3D, SD%Weight3D, SD%absJac3D, SD%elNbFace, 
+     &   SD%FaceNormal, SD%nbQuad2D, SD%Weight2D, SD%FaceJac2D, 
+     &   SD%BndFace, .true., .false., SD%elMat, SD%elRHS, err
+     &   )
+
+! RESOLUTION 
+        call DGSolveMat
+     &       (
+     &       SD%FaceDW(1,1:idum), SD%FaceDW(2,1:idum), 
+     &       SD%elMAT(1:idum,1:idum), SD%elRHS(1:idum), 
+     &       SD%FaceDW(3,1:idum), SD%FaceDW(4,1:idum),
+     &       SD%FaceDW(5,1:idum), idum, 10, 1.0d-8, err
+     &       )
+
+! APPLICATION DE LA CORRECTION
+! H
+        i = 1
+        j = EM%nbPsiH
+        SD%FaceDW(1,i:j) = EM%H(i:j) + SD%FaceDW(3,i:j)
+! E
+        k = 1 
+        l = EM%nbPsiE 
+        i = EM%nbPsiH + k
+        j = EM%nbPsiH + l 
+        SD%FaceDW(1,i:j) = EM%E(k:l) + SD%FaceDW(3,i:j)
+
+! POST-PROCESSING
+! CALCUL DE LA NORME DU RESIDU
+        ddum = DNRM2(idum,SD%elRHS(1:idum),1)
+        ResNRMP = sqrt(ResNRMP**2.0d0+ddum**2.0d0)  
+
+! ACTUALISE LA SOLUTION
+! H
+        i = 1
+        j = EM%nbPsiH
+        EM%H(i:j) = SD%FaceDW(1,i:j)  
+! E
+        k = 1 
+        l = EM%nbPsiE 
+        i = EM%nbPsiH + k
+        j = EM%nbPsiH + l 
+        EM%E(k:l) = SD%FaceDW(1,i:j)
+            
+!   CALCUL DES NORMES
+        dSOLNRMP = 
+     &           sqrt(dSOLNRMP**P +
+     &           DNRM2(idum,SD%FaceDW(3,1:idum),1)**P) 
+        SOLNRMP = 
+     &           sqrt(SOLNRMP**P +
+     &           DNRM2(idum,SD%FaceDW(1,1:idum),1)**P)
+        ddum = DNRMINF(idum, SD%FaceDW(3,1:idum))
+        if(ddum>dSOLNRMINF) dSOLNRMINF = ddum
+
+!   ON INSERE DANS SOL
+        var = 'H' 
+        k = 1
+        l = EM%nbPsiH
+
+        call putElVarCoef
+     &       (
+     &        SD%ED, var, SD%elNumbr, SOL, EM%H(k:l), err
+     &       ) 
+
+        var = 'E' 
+        k = 1
+        l = EM%nbPsiE
+
+        call putElVarCoef
+     &       (
+     &        SD%ED, var, SD%elNumbr, SOL, EM%E(k:l), err
+     &       ) 
+
+      endif 
+
 ! DEALLOCATION/NULLIFY
       nullify(Neighbor)
       nullify(TagFace)
       nullify(elFaceGraph)
+      nullify(elEdgeGraph) 
+      nullify(connect)  
       nullify(Phi2D)
+      nullify(BkGradPhi2D)
       nullify(SD)
       nullify(FD)
       nullify(TR)
       nullify(PM)
       nullify(EM)
+      nullify(HT)
 
       end subroutine DGElSolveur
 !======================================================================!
@@ -9782,6 +10320,80 @@ CONTRAITES DE COURRANTS
 !======================================================================!
 !                                                                      !
 !======================================================================! 
+      subroutine L2ProjectionVect
+     & (
+     &  Mat, RHS, W, nbQuad3D, weight3D, VI, Vk, nbPsiW, PsiW3D, err
+     & )
+      implicit none 
+! ARGUMENT(S)
+      double precision, dimension(:,:), intent(inout)     :: Mat 
+      double precision, dimension(:), intent(inout)       :: RHS
+      double precision, dimension(:), intent(inout)       :: W 
+      integer, intent(in)                                 :: nbQuad3D
+      double precision, dimension(:),intent(in)           :: weight3D
+      type(VectInterp), intent(inout)                     :: VI 
+      double precision, dimension(:,:),intent(inout)      :: Vk
+      integer, intent(in)                                 :: nbPsiW
+      double precision, dimension(:,:,:),intent(in)       :: PsiW3D
+      integer, intent(out)                                :: err
+
+! VARIABLE
+      integer                                             :: k
+      integer                                             :: n
+
+! INITIALISATION
+      do k = 1, nbPsiW
+        call DZEROS(nbPsiW, Mat(1:nbPsiW,k))
+      enddo
+
+      call DZEROS(nbPsiW, W)
+      call DZEROS(nbPsiW, RHS(1:nbPsiW))
+
+! ON PROJETTE V SUR L'ESPACE DE W
+! CONSTRUCTION DE Psi_iPsi_j
+      do n = 1, nbPsiW
+
+        call DZEROS(nbPsiW, W(1:nbPsiW))
+        do k = 1, nbQuad3D
+          W(1:nbPsiW) = W(1:nbPsiW) + (
+     &                PsiW3D(n,1,k)*PsiW3D(1:nbPsiW,1,k) +
+     &                PsiW3D(n,2,k)*PsiW3D(1:nbPsiW,2,k) + 
+     &                PsiW3D(n,3,k)*PsiW3D(1:nbPsiW,3,k))*weight3D(k)
+          RHS(n) = RHS(n) + (
+     &             Vk(1,k)*PsiW3D(n,1,k) +
+     &             Vk(2,k)*PsiW3D(n,2,k) + 
+     &             Vk(3,k)*PsiW3D(n,3,k) 
+     &                      )*weight3D(k)
+        enddo
+
+        Mat(1:nbPsiW, n) = W(1:nbPsiW)
+      enddo
+
+! STABILISATION NUMERIQUE DU MEMBRE DE DROITE 
+! EN D'AUTRES TERMES, SI LA COMPOSANTE I DU MEMBRE DE DROITE EST PLUS 
+! PETITE QUE LE EPSILON MACHINE, C'EST 0.0D0.
+      do n = 1, nbPsiW
+        if(abs(RHS(n)) < epsilon(1.0d0)) RHS(n) = 0.0d0
+      enddo
+! ATTENTION : ON NE CONSIDERE PAS LE JACOBIEN 3D PUISQUE ANALYTIQUEMENT
+!             IL SE SIMPLIFIE
+      
+! RESOLUTION ET ACQUISITION DES COEFFICIENTS
+      call DLUFACTORIZE(nbPsiW, Mat(1:nbPsiW,1:nbPsiW), err)
+      call DLUSOLVE
+     &     (
+     &     nbPsiW, Mat(1:nbPsiW,1:nbPsiW), W(1:nbPsiW), 
+     &     RHS(1:nbPsiW), err)
+
+! INTERPOLATION AUX POINTS DE GAUSS 3D
+      call InterpBkVI(VI, W, Vk, err)
+
+      err = OK()
+      return
+      end subroutine L2ProjectionVect
+!======================================================================!
+!                                                                      !
+!======================================================================!
       subroutine computeError(MP, DSEND_BUF, DRECV_BUF, SOL, err)
   ! ARGUMENTS
       type(MultiPhysicsData) , intent(inout)          :: MP
@@ -9839,6 +10451,7 @@ CONTRAITES DE COURRANTS
       double precision, dimension(3)                :: HSOL
       double precision, dimension(3)                :: CurlHSOL
       double precision, dimension(3)                :: ESOL 
+      double precision, dimension(3)                :: CurlESOL
       double precision                              :: h 
       double precision, dimension(:,:), pointer   :: elCoord => NULL()
       double precision                              :: time       
@@ -10324,7 +10937,7 @@ CONTRAITES DE COURRANTS
 
 
           do k = 1, MP%SD%nbQuad3D
-            lambda = 0.5d0
+            lambda = 1.0d0!0.75d0!
             TijSOL(1) = 2.0d0*lambda*16.0d0*MP%SD%Quad3DK(2,k)**6.0d0 
             TijSOL(2) = -4.0d0*MP%SD%Quad3DK(2,k)**3.0d0 
             TijSOL(3) = 0.0d0
@@ -10546,6 +11159,8 @@ CONTRAITES DE COURRANTS
           enddo
 
         endif
+
+        time = 0.1d0
 !                       LE CHAMP MAGNETIQUE (VECTORIEL)
         if(getVarDOF(MP%SD%ED, 'H', err) > 0)then  
 ! L'ORIENTATION DES ARRETES
@@ -10567,19 +11182,25 @@ CONTRAITES DE COURRANTS
           call InterpBkVICurl(MP%EM%HVI,MP%EM%H,MP%EM%CurlHk,err)
           
           do k = 1, MP%SD%nbQuad3D
-            ddum = exp(MP%SD%Quad3DK(1,k)-0.5d0*MP%SD%Quad3DK(2,k)-
-     &              0.5d0*MP%SD%Quad3DK(3,k))
-            HSOL(1) = ddum
-            
-            HSOL(2) = ddum!1.5d0*ddum
 
-            HSOL(3) = ddum!9.0d0*ddum
+            HSOL(1) = (MP%SD%Quad3DK(2,k)**2.0d0+
+     &   MP%SD%Quad3DK(3,k)**2.0d0)*exp(-time)
 
-            CurlHSOL(1) = 0.0d0!(-123.0d0/4.0d0)*ddum
+            HSOL(2) = (MP%SD%Quad3DK(1,k)**2.0d0+
+     &   MP%SD%Quad3DK(3,k)**2.0d0)*exp(-time)
 
-            CurlHSOL(2) = (-3.0d0/2.0d0)*ddum 
+            HSOL(3) = (MP%SD%Quad3DK(1,k)**2.0d0+
+     &   MP%SD%Quad3DK(2,k)**2.0d0)*exp(-time)
 
-            CurlHSOL(3) = (3.0d0/2.0d0)*ddum
+            CurlHSOL(1) = 2.0d0*(MP%SD%Quad3DK(2,k)-
+     &     MP%SD%Quad3DK(3,k))*exp(-time)
+
+            CurlHSOL(2) = 2.0d0*(MP%SD%Quad3DK(3,k)-
+     &     MP%SD%Quad3DK(1,k))*exp(-time)
+
+            CurlHSOL(3) = 2.0d0*(MP%SD%Quad3DK(1,k)-
+     &     MP%SD%Quad3DK(2,k))*exp(-time)
+
 
             NormErrH(1) = NormErrH(1) + 
      &         (MP%EM%Hk(1,k)-
@@ -10606,6 +11227,76 @@ CONTRAITES DE COURRANTS
             NormErrH(1) = NormErrH(1) +
      &                      (
      &     (MP%EM%CurlHk(3,k)) - CurlHSOL(3)
+     &                      )**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D 
+          enddo
+        
+        endif
+!                       LE CHAMP MAGNETIQUE (VECTORIEL)
+        if(getVarDOF(MP%SD%ED, 'E', err) > 0)then  
+! L'ORIENTATION DES ARRETES
+          MP%SD%elEdgeSign(1:elNbEdge) = 
+     &                            EdgeVectSign(MP%SD%ED,MP%SD%elVertInd)
+         
+! LES COEFFICIENTS 
+          call getElVarCoef(MP%SD%ED,'E',MP%SD%elNumbr,SOL,MP%EM%E,err)
+         
+! TRANSFORMATION DES INTERPOLANTS
+          call evalBkVI(MP%EM%EVI, MP%SD%Bk, MP%SD%elEdgeSign, err)
+          call evalBkVIGrad(MP%EM%EVI, MP%SD%Bk, MP%SD%elEdgeSign, err)
+          call evalBkVICurl(MP%EM%EVI, MP%SD%Bk, MP%SD%elEdgeSign, err)
+
+! INTERPOLATION DE h EN TOUT POINT DE Quad
+          call InterpBkVI(MP%EM%EVI, MP%EM%E, MP%EM%Ek, err)
+         
+! INTERPOLATION DE CURLH EN TOUT POINT DE Quad
+          call InterpBkVICurl(MP%EM%EVI,MP%EM%E,MP%EM%CurlHk,err)
+          
+          do k = 1, MP%SD%nbQuad3D
+            ESOL(1) = 2.0d0*(MP%SD%Quad3DK(2,k)-
+     &     MP%SD%Quad3DK(3,k))*exp(-time)
+            
+            ESOL(2) = 2.0d0*(MP%SD%Quad3DK(3,k)-
+     &     MP%SD%Quad3DK(1,k))*exp(-time)
+
+
+            ESOL(3) = 2.0d0*(MP%SD%Quad3DK(1,k)-
+     &     MP%SD%Quad3DK(2,k))*exp(-time)
+
+
+            CurlESOL(1) = -4.0d0*exp(-time)
+
+
+            CurlESOL(2) = -4.0d0*exp(-time)
+
+
+            CurlESOL(3) = -4.0d0*exp(-time)
+
+
+            NormErrE(1) = NormErrE(1) + 
+     &         (MP%EM%Ek(1,k)-
+     &         ESOL(1))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+            NormErrE(1) = NormErrE(1) + 
+     &         (MP%EM%Ek(2,k)-
+     &         ESOL(2))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+            NormErrE(1) = NormErrE(1) + 
+     &         (MP%EM%Ek(3,k)-
+     &         ESOL(3))**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D
+
+            NormErrE(1) = NormErrE(1) +
+     &                      (
+     &     (MP%EM%CurlHk(1,k)) - CurlESOL(1) 
+     &                      )**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D 
+
+            NormErrE(1) = NormErrE(1) +
+     &                      (
+     &     (MP%EM%CurlHk(2,k)) - CurlESOL(2)
+     &                      )**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D 
+
+            NormErrE(1) = NormErrE(1) +
+     &                      (
+     &     (MP%EM%CurlHk(3,k)) - CurlESOL(3)
      &                      )**2.0d0*MP%SD%weight3D(k)*MP%SD%absJac3D 
           enddo
         
@@ -10646,11 +11337,14 @@ CONTRAITES DE COURRANTS
 
 
           do k = 1, MP%SD%nbQuad3D
-            HSOL(1) = sin(3.0d0*CST_PI*MP%SD%Quad3DK(2,k))*
-     &                exp(-time)
-            HSOL(2) = cos(2.0d0*CST_PI*MP%SD%Quad3DK(1,k))*
-     &                exp(-time) 
-            HSOL(3) = 0.0d0
+            a = CST_PI*MP%SD%Quad3DK(1,k)*MP%SD%Quad3DK(2,k)*
+     &          MP%SD%Quad3DK(3,k)
+          HSOL(1)=sin(3.0d0*CST_PI*(MP%SD%Quad3DK(2,k)+
+     &       MP%SD%Quad3DK(3,k)))*exp(-time)!sin(3.0d0*a)*exp(-time)
+          HSOL(2)=cos(2.0d0*CST_PI*(MP%SD%Quad3DK(1,k)+
+     &       MP%SD%Quad3DK(3,k)))*exp(-time)!cos(2.0d0*a)*exp(-time)
+            HSOL(3) = sin(CST_PI*(MP%SD%Quad3DK(1,k)+
+     &       MP%SD%Quad3DK(2,k)))*exp(-time)!sin(2.0d0*a)*exp(-time)
 
             normErrH(1) = normErrH(1) + 
      &         (MP%EM%Hk(1,k)-
@@ -10700,12 +11394,26 @@ CONTRAITES DE COURRANTS
 
 
           do k = 1, MP%SD%nbQuad3D
-            ESOL(1) = 0.0d0 
-            ESOL(2) = 0.0d0
-            ESOL(3) = 
-     &        -(2.0d0*CST_PI*sin(2.0d0*CST_PI*MP%SD%Quad3DK(1,k))+
-     &          3.0d0*CST_PI*cos(3.0d0*CST_PI*MP%SD%Quad3DK(2,k)))*
-     &          exp(-time)
+            a = CST_PI*MP%SD%Quad3DK(1,k)*MP%SD%Quad3DK(2,k)*
+     &          MP%SD%Quad3DK(3,k)
+            ESOL(1) = CST_PI*cos(CST_PI*(MP%SD%Quad3DK(1,k)+
+     &           MP%SD%Quad3DK(2,k)))*exp(-time)+
+     &           2.0d0*CST_PI*sin(2.0d0*CST_PI*(MP%SD%Quad3DK(1,k)+
+     &           MP%SD%Quad3DK(3,k)))*exp(-time)!2.0d0*CST_PI*MP%SD%Quad3DK(1,k)*(
+!      &  MP%SD%Quad3DK(3,k)*cos(2.0d0*a)+
+!      &  MP%SD%Quad3DK(2,k)*sin(2.0d0*a) )*exp(-time)
+            ESOL(2) = 3.0d0*CST_PI*cos(3.0d0*CST_PI*
+     &      (MP%SD%Quad3DK(2,k)+MP%SD%Quad3DK(3,k)))*exp(-time)-
+     &      CST_PI*cos(CST_PI*(MP%SD%Quad3DK(1,k)+
+     &       MP%SD%Quad3DK(2,k)))*exp(-time)!CST_PI*MP%SD%Quad3DK(2,k)*(
+!      &  3.0d0*MP%SD%Quad3DK(1,k)*cos(3.0d0*a)-
+!      &  2.0d0*MP%SD%Quad3DK(3,k)*cos(2.0d0*a) )*exp(-time)
+        ESOL(3)=-2.0d0*CST_PI*sin(2.0d0*CST_PI*
+     &      (MP%SD%Quad3DK(1,k)+MP%SD%Quad3DK(3,k)))*exp(-time)-
+     &     3.0d0*CST_PI*cos(3.0d0*CST_PI*(MP%SD%Quad3DK(2,k)+
+     &     MP%SD%Quad3DK(3,k)))*exp(-time) !CST_PI*MP%SD%Quad3DK(3,k)*(
+!      &  -2.0d0*MP%SD%Quad3DK(2,k)*sin(2.0d0*a)-
+!      &  3.0d0*MP%SD%Quad3DK(1,k)*cos(3.0d0*a) )*exp(-time)
 
             normErrE(1) = normErrE(1) + 
      &         (MP%EM%Ek(1,k)-
@@ -10852,28 +11560,8 @@ CONTRAITES DE COURRANTS
 ! LE CHAMP MAGNETIQUE
       idum = nbProc+1
       call DZEROS(idum, DSEND_BUF) 
-      if(getVarDOF(MP%SD%ED, 'H1', err)>0)then
-        DSEND_BUF(rank+1) = normErrH(1)+normErrH(2)+
-     &                      normErrH(3)
-      endif
-
-      call MPI_ALLREDUCE
-     &         (
-     &          DSEND_BUF, DRECV_BUF, idum, MPI_DOUBLE,  
-     &          MPI_SUM, MPI_COMM_WORLD, err
-     &         )
-      normErrH(1) = 0.0d0 
-      do i = 1, idum 
-        normErrH(1) = normErrH(1) + DRECV_BUF(i)
-      enddo 
-      normErrH(1) = sqrt(normErrH(1))
-
-! LE CHAMP ELECTRIQUE
-      idum = nbProc+1
-      call DZEROS(idum, DSEND_BUF) 
-      if(getVarDOF(MP%SD%ED, 'E1', err)>0)then
-        DSEND_BUF(rank+1) = normErrE(1)+normErrE(2)+
-     &                      normErrE(3)
+      if(getVarDOF(MP%SD%ED, 'E', err)>0)then
+        DSEND_BUF(rank+1) = normErrE(1) 
       endif
 
       call MPI_ALLREDUCE
@@ -10886,6 +11574,44 @@ CONTRAITES DE COURRANTS
         normErrE(1) = normErrE(1) + DRECV_BUF(i)
       enddo 
       normErrE(1) = sqrt(normErrE(1))
+
+! LE CHAMP MAGNETIQUE
+      idum = nbProc+1
+      call DZEROS(idum, DSEND_BUF) 
+      if(getVarDOF(MP%SD%ED, 'H1', err)>0)then
+        DSEND_BUF(rank+1) = normErrH(1)+normErrH(2)+
+     &                      normErrH(3)
+
+        call MPI_ALLREDUCE
+     &         (
+     &          DSEND_BUF, DRECV_BUF, idum, MPI_DOUBLE,  
+     &          MPI_SUM, MPI_COMM_WORLD, err
+     &         )
+        normErrH(1) = 0.0d0 
+        do i = 1, idum 
+          normErrH(1) = normErrH(1) + DRECV_BUF(i)
+        enddo 
+        normErrH(1) = sqrt(normErrH(1))
+      endif
+
+! LE CHAMP ELECTRIQUE
+      idum = nbProc+1
+      call DZEROS(idum, DSEND_BUF) 
+      if(getVarDOF(MP%SD%ED, 'E1', err)>0)then
+        DSEND_BUF(rank+1) = normErrE(1)+normErrE(2)+
+     &                      normErrE(3)
+
+        call MPI_ALLREDUCE
+     &         (
+     &          DSEND_BUF, DRECV_BUF, idum, MPI_DOUBLE,  
+     &          MPI_SUM, MPI_COMM_WORLD, err
+     &         )
+        normErrE(1) = 0.0d0 
+        do i = 1, idum 
+          normErrE(1) = normErrE(1) + DRECV_BUF(i)
+        enddo 
+        normErrE(1) = sqrt(normErrE(1))
+      endif
 
 
 
@@ -10911,6 +11637,9 @@ CONTRAITES DE COURRANTS
         endif
         if(getVarDOF(MP%SD%ED, 'H', err)>0)then 
           write(6,*) 'NORME SUR H   : ', normErrH(1)
+        endif
+        if(getVarDOF(MP%SD%ED, 'E', err)>0)then 
+          write(6,*) 'NORME SUR E   : ', normErrE(1)
         endif
         if(getVarDOF(MP%SD%ED, 'H1', err)>0)then 
           write(6,*) 'NORME SUR H1  : ', normErrH(1)

@@ -226,7 +226,6 @@ class DarylDisplay:
 		self.A42                = dataFile.readline().replace ( "\n", "" )
 		self.A43                = dataFile.readline().replace ( "\n", "" )
 		self.A44                = dataFile.readline().replace ( "\n", "" )
-		self.A45                = dataFile.readline().replace ( "\n", "" )
 		self.EM_ElementDG       = dataFile.readline().replace ( "\n", "" )
 
 # IMPRESSION DU FICHIER DATA
@@ -398,7 +397,6 @@ class DarylDisplay:
 		dataFile.write(self.A42.strip().upper()+'\n')
 		dataFile.write(self.A43.strip().upper()+'\n')
 		dataFile.write(self.A44.strip().upper()+'\n')
-		dataFile.write(self.A45.strip().upper()+'\n')
 		dataFile.write(self.EM_ElementDG.strip().upper()+'\n')
 
 		dataFile.close()
@@ -741,7 +739,7 @@ class DarylDisplay:
 		TR_Element_Warning1, 
 		self.TR_Element2, 
 		self.TR_Element1],
-		focus_item=1)
+		focus_item=2)
 		
 # EQUATION DE MAXWELL
 		EM_Element_Warning=urwid.Text( [('warning',"   H")])
@@ -751,6 +749,7 @@ class DarylDisplay:
 		self.EM_Element3 = self.create_radio_button(EMEL1, 'P2P1', self.EM_ElementDG=='P2P1', self.EM_elementDG_event)
 		self.EM_Element4 = self.create_radio_button(EMEL1, 'P1P2', self.EM_ElementDG=='P1P2', self.EM_elementDG_event)
 		self.EM_Element5 = self.create_radio_button(EMEL1, 'P2P2', self.EM_ElementDG=='P2P2', self.EM_elementDG_event)
+		self.EM_Element6 = self.create_radio_button(EMEL1, 'N1N1', self.EM_ElementDG=='N1N1', self.EM_elementDG_event)
 		
 		
 		pile4 = urwid.Pile([
@@ -760,7 +759,8 @@ class DarylDisplay:
 		self.EM_Element2,
 		self.EM_Element3,
 		self.EM_Element4,
-		self.EM_Element5],
+		self.EM_Element5,
+		self.EM_Element6],
 		focus_item=1)
 
 # EQUATION DES MILIEUX POREUX 
@@ -1066,10 +1066,10 @@ class DarylDisplay:
 		A25 = self.create_edit("force de Ohm          : ", self.A25, self.edit_A25_event)
 		A26 = self.create_edit("force externe         : ", self.A26, self.edit_A26_event)
 		A27 = self.create_edit("mu div(H)             : ", self.A27, self.edit_A27_event)
-		A42 = self.create_edit("dB/dt                 : ", self.A42, self.edit_A42_event)
-		A43 = self.create_edit("rot(E)                : ", self.A43, self.edit_A43_event)
-		A44 = self.create_edit("E                     : ", self.A44, self.edit_A44_event)
-		A45 = self.create_edit("rho (rot( mu B))      : ", self.A45, self.edit_A45_event)
+		#A42 = self.create_edit("dB/dt                 : ", self.A42, self.edit_A42_event)
+		A42 = self.create_edit("rot(E)                : ", self.A42, self.edit_A42_event)
+		A43 = self.create_edit("E                     : ", self.A43, self.edit_A43_event)
+		A44 = self.create_edit("rho (rot( H ))        : ", self.A44, self.edit_A44_event)
 		
 		pile4 = urwid.Pile([
 		A23, 
@@ -1079,8 +1079,7 @@ class DarylDisplay:
 		A27, 
 		A42, 
 		A43,
-		A44, 
-		A45],
+		A44],
 		focus_item=0)
 
 # EQUATION DES MILIEUX POREUX
@@ -1234,9 +1233,6 @@ class DarylDisplay:
 
 	def edit_A44_event(self, w, text):
                 self.A44 = text 
-
-	def edit_A45_event(self, w, text):
-                self.A45 = text 
                 
 #======================================================================# 
 	def Print_Option_Settings(self):
@@ -2042,7 +2038,6 @@ class DarylDisplay:
 		self.A42                = '1.0d0'
 		self.A43                = '1.0d0'
 		self.A44                = '1.0d0'	
-		self.A45                = '1.0d0'
 		self.EM_ElementDG       = 'P1P1'
 		
 		

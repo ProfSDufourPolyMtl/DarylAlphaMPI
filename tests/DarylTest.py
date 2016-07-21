@@ -71,14 +71,14 @@ def DarylTestMain():
 	HTProblem     = ['heat'   , 'heatUnstdDiff', 'heatConvect']#, 'boussNatConv']
 	HTEquation    = ['problem', 'problem'      , 'problem'    ]#, 'problem'     ]
 
-	TRProblem     = ['hyperConvect', 'hyperMass', 'hyperUnstd', 'hyperConvectDG', 'hyperMassDG', 'hyperUnstdDG']
-	TREquation    = ['problem'     , 'problem'  , 'problem'    ,'problem'        , 'problem'    , 'problem']
+	TRProblem     = ['hyperConvect', 'hyperMass', 'hyperUnstd', 'hyperConvectDG', 'hyperMassDG', 'hyperUnstdDG', 'DGPeriodicNodP1', 'DGPeriodicNodP2']
+	TREquation    = ['problem'     , 'problem'  , 'problem'    ,'problem'        , 'problem'    , 'problem'    , 'problem'        , 'problem'        ]
 
 	PMProblem     = ['darcy'    , 'darcyTransport']
 	PMEquation    = ['problem'  , 'problem'       ]
 	
-	MXProblem     = ['maxwell', 'maxwellDGP1P1', 'maxwellDGP2P1', 'maxwellDGP2P2']#, 'ampere' , 'ampere_current']
-	MXEquation    = ['problem', 'problem'      , 'problem'      , 'problem'      ]#, 'problem', 'problem'   ]
+	MXProblem     = ['maxwell', 'maxwellDGP1P1', 'maxwellDGP2P1', 'maxwellDGP2P2', 'maxwellDGN1N1', 'ampere' , 'ampere_current', 'DGPeriodicNed']
+	MXEquation    = ['problem', 'problem'      , 'problem'      , 'problem'      , 'problem'      , 'problem', 'problem'       , 'problem'      ]
 	
 	MixedProblem  = ['pois2fluids', 'pois2fluidsDG', 'pois3fluids', 'pois3fluidsDG', 'laplace', 'poisVisco', 'poisViscoDG', 'poisViscoUnstdDG', 'laplaceVN', 'laplaceVNConfLog', 'poisViscoDGConfLog']#['hartmann', 'laplace']
 	MixedEquation = ['problem'    , 'problem'      , 'problem'    , 'problem'      , 'problem', 'problem'  , 'problem'    , 'problem'		  , 'problem'  , 'problem'		   , 'problem'           ]#['problem' , 'problem']

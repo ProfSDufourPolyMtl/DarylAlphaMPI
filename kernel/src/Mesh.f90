@@ -50,10 +50,13 @@
 !======================================================================!
       type, private :: FluxTable
 ! A LA BASE, ON CONSTRUIT TOUJOURS P1
-      logical                                   :: isP1       = .true.
+      logical                                   :: isP1       = .false.
       logical                                   :: isP2       = .false.
+      logical                                   :: isN1       = .false. 
       integer, dimension(:,:),pointer           :: faceNumP   => NULL()
-      integer, dimension(:,:),pointer           :: ElNumP    => NULL()
+      integer, dimension(:,:),pointer           :: ElNumP     => NULL()
+      integer, dimension(:,:),pointer           :: faceNumV   => NULL()
+      integer, dimension(:,:),pointer           :: ElNumV     => NULL()
       end type FluxTable
 !======================================================================!
 !                                                                      !
@@ -88,6 +91,7 @@
       integer                                   :: nbEdgeDNode  = 0
       integer                                   :: nbFaceDNode  = 0
       integer                                   :: nbIntDNode   = 0
+      integer                                   :: nbEdgeDVect  = 0
 
       double precision, dimension(:,:), pointer :: coord        =>NULL()
       
@@ -183,6 +187,8 @@
       logical                                   :: isPeriodic   =.false.
       integer, dimension(:), pointer            :: MergedNode   =>NULL()
       integer, dimension(:), pointer            :: MergedVect   =>NULL()
+      integer, dimension(:,:,:), pointer        :: cdnPeriodicDG=>NULL() 
+      integer, dimension(:,:,:), pointer     :: cdnPeriodicDGNod=>NULL()
 
 ! VARIABLES OPTIONELLES DU SYSTEME
       character(len=32), dimension(:), pointer  :: OptName      =>NULL()
@@ -212,6 +218,7 @@
       integer                             :: NB_TOT_DDL_DG_SHARE= 0
       integer                             :: NB_DDL_P1_DG_SHARE = 0 
       integer                             :: NB_DDL_P2_DG_SHARE = 0
+      integer                             :: NB_DDL_N1_DG_SHARE = 0
       integer                             :: SIZE_EXPAND_DG     = 0 
       integer, dimension(:), pointer      :: EXPAND_DG          =>NULL()
       integer, dimension(:), pointer      :: OFF_SET_VAR_DG     =>NULL()
@@ -306,6 +313,8 @@
          VMD%Var(i)%nbKnown    = 0
          VMD%Var(i)%disc       = .false.
          VMD%Var(i)%vect       = .false.
+         VMD%Var(i)%EdgeVect   = .false.
+         VMD%Var(i)%FaceVect   = .false.
       enddo      
       
 ! ACQUISIITON DES VARIABLES ACTIVES 
@@ -577,7 +586,7 @@
 ! INITIALISATION DES CONDITIONS PERIODIQUES
       if(message) write(IOS_STDOUT,'(a)') 
      &   "|       * Initialisation des conditions periodiques         |"
-      call PeriodicInitialize(VMD, err)
+      call PeriodicInitialize(VMD, isDG, err)
       
 ! INITIALISATION DES CONDITIONS DIRECTIONNELLES
       if(message) write(IOS_STDOUT,'(a)') 
@@ -607,6 +616,15 @@
      &   "|       * Construction des tables de numerotation des flux  |"
          call AllocFluxTbl(VMD, ED, err)
          call FluxExtNode(VMD, ED, err)
+! DESTRUCTION DE LA TABLE DES CDNS PERIODIQUES POUR DG
+         if(associated(VMD%cdnPeriodicDG)) then 
+           deallocate(VMD%cdnPeriodicDG)
+           nullify(VMD%cdnPeriodicDG)
+         endif
+         if(associated(VMD%cdnPeriodicDGNod))then 
+           deallocate(VMD%cdnPeriodicDGNod)
+           nullify(VMD%cdnPeriodicDGNod)
+         endif 
          if(err /= OK()) return
       endif
 
@@ -844,6 +862,9 @@
       if(associated(VMD%FT%faceNumP))  deallocate(VMD%FT%faceNumP)
       if(associated(VMD%FT%ElNumP))    deallocate(VMD%FT%ElNumP)
 
+      if(associated(VMD%FT%faceNumV))  deallocate(VMD%FT%faceNumV)
+      if(associated(VMD%FT%ElNumV))    deallocate(VMD%FT%ElNumV)
+
       if(associated(VMD%TagFace)) deallocate(VMD%TagFace)
             
       VMD%nbOptDOF       = 0
@@ -1032,6 +1053,7 @@
       integer                                   :: nbElVect     = 0
       integer                                   :: nbElVert     = 0
       integer                                   :: nbElDNode    = 0
+      integer                                   :: nbElDVect    = 0 
 
 ! INITIALISATION
 ! ON RECCUPERE LES CARACTERISTIQUES DE L'ELEMENT DE REFERENCE
@@ -1039,6 +1061,7 @@
       nbElVect = getVarElNbVect(VMD%ED, '', err)
       nbElVert = getElNbVert(VMD%ED, err)
       nbElDNode= GetVarElNbDNode(VMD%ED, '',err)
+      nbElDVect= getVarElNbDVect(VMD%ED, '', err)
 
 ! RECHERCHE ET ACQUISITION DE LA DIMENSION ET DU NOMBRE D'ELEMENT
       rewind(IOS_MESH)
@@ -1057,8 +1080,8 @@
       endif
 
 ! ALLOCATION DE LA TABLE CONNECT
-      allocate(VMD%connect(nbElNode+nbElVect+nbElDNode, VMD%nbElement),
-     &               stat = err)
+      allocate(VMD%connect(nbElNode+nbElVect+nbElDNode+nbElDVect, 
+     &        VMD%nbElement), stat = err)
       if(err == 0) allocate(VMD%elChecked(VMD%nbElement), stat = err)
       if(err==0) allocate(VMD%ElTag(VMD%nbElement), stat = err)
       if(err /= 0) then 
@@ -1212,6 +1235,8 @@
       integer                                   :: elNbEdgeDNode= 0
       integer                                   :: elNbFaceDNode= 0
       integer                                   :: elNbIntDNode = 0
+      
+      integer                                   :: elNbEdgeDVect= 0
 
       integer                                   :: EdgeNodeOffset = 0
       integer                                   :: FaceNodeOffset = 0
@@ -1235,10 +1260,17 @@
       integer                                   :: elFaceDNodeOffset = 0
       integer                                   :: elIntDNodeOffset  = 0
 
+      integer                                   :: elEdgeDVectOffset = 0
+
       integer                                   :: EdgeNodeId  = 0
       integer                                   :: FaceNodeId  = 0
       integer                                   :: intNodeNum  = 0
       integer                                   :: GeoNodeId   = 0
+
+      integer                                   :: rank 
+
+! ACQUISITION DU RANG 
+      call MPI_COMM_RANK(MPI_COMM_WORLD,rank,err)
 
 ! ALLOCATION 
       allocate(VMD%EdgeVert(2, VMD%nbEdge), stat=err)
@@ -1269,6 +1301,8 @@
       elNbEdgeDNode = getElVarNbEdgeDNode(VMD%ED, '', err)
       elNbFaceDNode = getElVarNbFaceDNode(VMD%ED, '', err)
       elNbIntDNode  = getElVarNbIntDNode(VMD%ED, '', err)
+      
+      elNbEdgeDVect = getElVarNbEdgeDVect(VMD%ED, '', err) !
 
       call getElEdgeGraph(VMD%ED, elEdgeGraph,err)
       call getElFaceGraph(VMD%ED, elFaceGraph,err)
@@ -1295,9 +1329,10 @@
       elFaceVectOffset = elEdgeVectOffset+elNbEdgeVect*elNbEdge
 
       elGeoDNodeOffset = elFaceVectOffset+elNbFaceVect*elNbFace
-      elEdgeDNodeOffset= elGeoDNodeOffset+elNbVert
+      elEdgeDNodeOffset= elGeoDNodeOffset+elNbVertDNode*elNbVert!elNbVert
       elFaceDNodeOffset= elEdgeDNodeOffset+ elNbEdgeDNode
       elIntDNodeOffset = elFaceDNodeOffset+ elNbFaceDNode
+      elEdgeDVectOffset= elIntDNodeOffset + elNbIntDNode
 
       intNodeNum   = 0
 
@@ -1423,8 +1458,25 @@
                VMD%connect(m,i) = IntDNodeOffset+intNodeNum
             enddo
          endif
+! LES VECTEURS EDGES ASSEMBLES DE FACON DISCONTINUE
+         if(elNbEdgeDVect > 0)then
+            do k = 1, elNbEdgeDVect*elNbEdge
+! parce que on les numerote comme un a la suite de l autre pour 
+! un meme element
+               m = elEdgeDVectOffset + k
+               EdgeVectId = (i-1)*elNbEdgeDVect*elNbEdge+k 
+               VMD%connect(m,i) = EdgeVectId 
+            enddo
+         endif
       enddo 
 
+!       do j = 1,VMD%nbElement 
+!       write(911+rank,*) VMD%connect(1,j),VMD%connect(2,j),
+!      & VMD%connect(3,j),
+!      &VMD%connect(4,j),VMD%connect(5,j),VMD%connect(6,j),
+!      &VMD%connect(7,j),VMD%connect(8,j),VMD%connect(9,j),
+!      & VMD%connect(10,j)
+!       enddo
       nullify(elEdgeGraph)
       nullify(elFaceGraph)
 
@@ -1525,10 +1577,11 @@
 !======================================================================!
 !                                                                      !
 !======================================================================!
-      subroutine PeriodicInitialize(VMD,err)
+      subroutine PeriodicInitialize(VMD,isDG,err)
       implicit none 
 ! ARGUMENT
       type(VirtMeshData), intent(inout)         :: VMD
+      logical, intent(in)                       :: isDG 
       integer, intent(out)                      :: err
 
 ! VARIABLES
@@ -1635,6 +1688,15 @@
       if(err==0) allocate(VectToMerge(3,VMD%nbVect+1))  
       if(err==0) allocate(VMD%MergedNode(VMD%nbNode+1))
       if(err==0) allocate(VMD%MergedVect(VMD%nbVect+1))
+      if(isDG)then 
+        if(err==0) 
+     &    allocate(
+     &      VMD%cdnPeriodicDG(VMD%nbElement,elNbFace,2), stat=err)
+        if(err==0) 
+     &    allocate(
+     &     VMD%cdnPeriodicDGNod(VMD%nbNode,elNbFace,MAXELTAG), !VMD%NbElTag),
+     &     stat=err)
+      endif 
       if(err /= 0)then 
          err = MEMORY_ERR()
          call WriteErrMessage(err,  'PeriodicInitialize')
@@ -1651,6 +1713,16 @@
          VMD%MergedVect(i) = i
          VectToMerge(:,i) = 0
       enddo
+
+      if(isDG)then 
+        do i = 1, elNbFace 
+           call IZEROS(VMD%nbElement, VMD%cdnPeriodicDG(:,i,1))
+           call IZEROS(VMD%nbElement, VMD%cdnPeriodicDG(:,i,2))
+           do j = 1, MAXELTAG!VMD%NbElTag
+              call IZEROS(VMD%nbNode, VMD%cdnPeriodicDGNod(:,i,j))
+           enddo 
+        enddo 
+      endif 
       
 ! ACQUISITION DES DONNEES POUR LES CONTRAINTES DIRECTIONNELLES
 ! FORMAT DE DIRCNDDATA:
@@ -1769,6 +1841,28 @@
      &                  vertElxt(2) == elFaceGraph(2,j) .and.
      &                  vertElxt(3) == elFaceGraph(3,j))then 
                         elxElxtFace(k) = j
+                        if(isDG)then 
+                          VMD%cdnPeriodicDG(elx,k,1)  = elxt  
+                          VMD%cdnPeriodicDG(elxt,j,1) = elx
+                          VMD%cdnPeriodicDG(elx,k,2)  = tag0  
+                          VMD%cdnPeriodicDG(elxt,j,2) = tag0
+                          vertElxt(1) = elxElxtVert(vertElx(1))
+                          nx = VMD%connect(vertElx(1),elx)
+                          nxt= VMD%connect(vertElxt(1),elxt)
+                          VMD%cdnPeriodicDGNod(nxt,j,tag0)= nx
+                          VMD%cdnPeriodicDGNod(nx,k,tag0) = nxt
+                          vertElxt(2) = elxElxtVert(vertElx(2))
+                          nx = VMD%connect(vertElx(2),elx)
+                          nxt= VMD%connect(vertElxt(2),elxt)
+                          VMD%cdnPeriodicDGNod(nxt,j,tag0)= nx
+                          VMD%cdnPeriodicDGNod(nx,k,tag0) = nxt
+                          vertElxt(3) = elxElxtVert(vertElx(3)) 
+                          nx = VMD%connect(vertElx(3),elx)
+                          nxt= VMD%connect(vertElxt(3),elxt)
+                          VMD%cdnPeriodicDGNod(nxt,j,tag0)= nx
+                          VMD%cdnPeriodicDGNod(nx,k,tag0) = nxt
+
+                        endif 
                         notFound = .false.
                      endif
                   enddo
@@ -2486,10 +2580,10 @@
 
       
 ! CALCUL DU NOMBRE TOTAL DE DDL ATTRIBUABLES    
-      if(VMD%isPeriodic)then
-         VMD%nbDOF = 0
-         do n = 1, VMD%nbVar
-            ID = getVarID(VMD%VarName(n), err)
+      VMD%nbDOF = 0
+      do n = 1, VMD%nbVar
+         ID = getVarID(VMD%VarName(n), err)
+         if(VMD%isPeriodic .and. .not. VMD%Var(ID)%disc)then
             if(VMD%Var(ID)%vect)then 
                do i = 1, VMD%Var(ID)%nbDOF
                   if(VMD%MergedVect(i)==i) VMD%nbDOF = VMD%nbDOF+1
@@ -2498,29 +2592,24 @@
                do i = 1, VMD%Var(ID)%nbDOF
                   if(VMD%MergedNode(i)==i) VMD%nbDOF = VMD%nbDOF+1
                enddo
-            endif 
-         enddo     
-      else
-         VMD%nbDOF = 0
-         do n = 1, VMD%nbVar
+            endif     
+         else
             ID = getVarID(VMD%VarName(n), err)
             VMD%nbDOF = VMD%nbDOF+VMD%Var(ID)%nbDOF
-         enddo 
-         VMD%nbDOF =  VMD%nbDOF
-      endif
+         endif
+      enddo 
       VMD%nbDOF = VMD%nbDOF + VMD%DnbDOF + VMD%QNbDOF + VMD%INbDOF         
       currDOF   = VMD%nbDOF
 
 ! INITIALISATION ET RECHERCHE DES DDL CONNUS
       do n = VMD%nbVar, 1, -1
          ID = getVarID(VMD%VarName(n),err)
-
 ! POUR LES VARIABLES DISCONTINUES (DG) ON CONSIDERE QUE TOUS LES DDL SONT CONNUS
 ! LES NODES TAGS SE FONT INDEPENDAMMENT DANS BuildSurfaceElement
             call IZEROS(VMD%Var(ID)%nbDOF, VMD%Var(ID)%numbr(:))
             do i = VMD%Var(ID)%nbDOF, 1, -1
                flag = 0
-               if(VMD%Var(ID)%vect)then
+               if(VMD%Var(ID)%vect .and. .not. VMD%Var(ID)%disc)then
                   if(VMD%nbEdgeTag(i)/=0 .and. VMD%Var(ID)%EdgeVect)then
                      flag = getVectFlag
      &               (
@@ -2542,7 +2631,7 @@
      &               VMD%Var(ID)%Name,VMD%NodeTag(:,i),VMD%nbNodeTag(i),
      &               VMD%coord(:,i)
      &               )
-                  endif                 
+                  endif         
                endif
 
                if(flag /= 0) then 
@@ -2552,7 +2641,7 @@
                         currDOF             = currDOF - 1
                         VMD%Var(ID)%nbKnown  = VMD%Var(ID)%nbKnown+1
                      endif
-                  else
+                  elseif(.not. VMD%Var(ID)%disc)then 
                      if(VMD%MergedNode(i) == i)then
                         VMD%Var(ID)%numbr(i) = currDOF
                         currDOF             = currDOF - 1
@@ -2583,7 +2672,7 @@
                         VMD%Var(ID)%nbUnknown = VMD%Var(ID)%nbUnknown+1
                         VMD%Var(ID)%numbr(j)  = VMD%nbUnknown
                      endif
-                  elseif(.not. VMD%Var(ID)%disc)then
+                  else
                      if(VMD%MergedNode(j) == j)then
                         VMD%nbUnknown         = VMD%nbUnknown        +1
                         VMD%Var(ID)%nbUnknown = VMD%Var(ID)%nbUnknown+1
@@ -2605,7 +2694,7 @@
                      VMD%Var(ID)%numbr(i) = 
      &               VMD%Var(ID)%numbr(VMD%MergedVect(i))
                   endif
-               else
+               elseif(.not. VMD%Var(ID)%disc)then
                   if(VMD%MergedNode(i) /= i)then
                      VMD%Var(ID)%numbr(i) = 
      &               VMD%Var(ID)%numbr(VMD%MergedNode(i))
@@ -3096,6 +3185,8 @@
       integer                                   :: elNbFaceDNode
       integer                                   :: elNbIntDNode
 
+      integer                                   :: elNbEdgeDVect
+
 ! RECUPERATION DES DONNEES NECESSAIRES DANS ELEMENT
 !       elType = getElType(VMD%ED, err)
 
@@ -3119,6 +3210,9 @@
       elNbFaceDNode = getElVarNbFaceDNode(VMD%ED, '', err)
       elNbIntDNode  = getElVarNbIntDNode(VMD%ED, '', err)
 
+! NOMBRE DE VECTEURS PAR ELEMENTS PAR VARIABLES (DG)
+      elNbEdgeDVect = getElVarNbEdgeDVect(VMD%ED, '', err)
+
 ! ON FIXE LE NOMBRE DE NOEUDS SUR LES ARRETES,SUR LES FACES ET INTERNES.
       VMD%nbEdge     = getGraphNbEdge(VMD%EdgeGraph)
       VMD%nbFace     = getGraphNbFace(VMD%FaceGraph)
@@ -3131,8 +3225,13 @@
 ! ON FIXE LE NOMBRE DE VECTEURS SUR LES ARRETES ET SUR LES FACES
       VMD%nbEdgeVect = elNbEdgeVect*VMD%nbEdge
       VMD%nbFaceVect = elNbFaceVect*VMD%nbFace
+
+! ON FIXE LE NOMBRE DE DDL VECTORIEL QUI SONT ASSEMBLES DE FACON 
+! DISCONTINUE (DG)
+      VMD%nbEdgeDVect = elNbEdgeDVect*elNbEdge*VMD%nbElement
+
       
-      VMD%nbVect     = VMD%nbEdgeVect+VMD%nbFaceVect
+      VMD%nbVect     = VMD%nbEdgeVect+VMD%nbFaceVect+VMD%nbEdgeDVect
 
 ! ON FIXE LE NOMBRE DE NOEUDS SUR LES ARRETES,SUR LES FACES ET INTERNES
 ! QUI SONT ASSEMBLES DE FACON DISCONTINUE (DG)
@@ -3166,7 +3265,7 @@
       do n = 1, VMD%nbVar
          ID         = getVarID(VMD%VarName(n),err)
          VarNBELDOF = getVarNBELDOF(VMD%ED, VMD%VarName(n),err)
-         if(VMD%Var(ID)%vect)then
+         if(VMD%Var(ID)%vect .and. .not. VMD%Var(ID)%disc)then
             c = 0
             VMD%Var(ID)%nbDOF = 0
             
@@ -3248,6 +3347,19 @@
      &                                 - idum*VMD%nbElement
                enddo
             endif
+
+            idum = getElVarNbEdgeDVect(VMD%ED,VMD%Var(ID)%name,err) 
+            if(idum > 0) then
+               VMD%Var(ID)%nbDOF=VMD%Var(ID)%nbDOF+VMD%nbEdgeDVect
+
+               c = c + elNbEdge*idum   
+            elseif(c < VarNBELDOF) then
+               do i = c+1, VarNBELDOF
+                  VMD%Var(ID)%Offset(i) = VMD%Var(ID)%Offset(i) 
+     &                                 - VMD%nbEdgeDVect
+               enddo
+            endif 
+
          else
             c = 0
             VMD%Var(ID)%nbDOF = 0
@@ -3408,6 +3520,7 @@
       integer                                   :: nbElNode
       integer                                   :: nbElVect
       integer                                   :: nbElDNode
+      integer                                   :: nbElDVect
       character(len=CST_BUFFLEN)                :: filename_ext
       character(len=CST_BUFFLEN)                :: writeFormat
       
@@ -3423,17 +3536,19 @@
       nbElNode = GetVarElNbNode(VMD%ED, '',err)
       nbElVect = GetVarElNbVect(VMD%ED, '',err)
       nbElDNode= GetVarElNbDNode(VMD%ED, '',err)
+      nbElDVect= GetVarElNbDVect(VMD%ED, '',err)
       
 ! ECRITURE DU FICHIER DE CONNECTIVITE
       filename_ext = trim(filename)//'.cnct'
       open(unit=IOS_CONNECT,file=filename_ext,action='write')
       
-      write(IOS_CONNECT,'(i0,1x,i0,1x,i0,1x,i0)') 
-     &   VMD%nbElement, nbElNode+nbElDNode, nbElVect, nbElDNode
+      write(IOS_CONNECT,'(i0,1x,i0,1x,i0,1x,i0,1x,i0)') 
+     &   VMD%nbElement, nbElNode+nbElDNode, nbElVect, nbElDNode,
+     &   nbElDVect
 
 ! CONSTRUCTION DU FORMAT      
       writeFormat = '(i0'
-      do i = 2, nbElNode+nbElVect+nbElDNode
+      do i = 2, nbElNode+nbElVect+nbElDNode+nbElDVect
          writeFormat = trim(writeFormat)//',1x,i0'
       enddo
       writeFormat = trim(writeFormat)//')'
@@ -3464,6 +3579,7 @@
       integer                                   :: nbElNode
       integer                                   :: nbElVect
       integer                                   :: nbElDNode
+      integer                                   :: nbElDVect
       character(len=CST_BUFFLEN)                :: filename_ext
       character(len=CST_BUFFLEN)                :: writeFormat
 
@@ -3480,6 +3596,7 @@
       integer                                   :: nbEdgeDNode
       integer                                   :: nbFaceDNode
       integer                                   :: nbIntDNode
+      integer                                   :: nbEdgeDVect
        
       integer                                   :: ID 
       integer                                   :: VarNBELDOF
@@ -3512,10 +3629,13 @@
       nbFaceDNode= getElVarNbFaceDNode(VMD%ED,'',err)
       nbIntDNode = getElVarNbIntdNode(VMD%ED,'',err)
 
+      nbEdgeVect = getElVarNbEdgeDVect(VMD%ED,'',err)
+
 ! NOMBRE DE NOEUDS PAR ELEMENT PAR VARIABLE
       nbElNode = getVarElNbNode(VMD%ED,'',err)
       nbElVect = getVarElNbVect(VMD%ED,'',err)
       nbElDNode= getVarElNbDNode(VMD%ED,'',err)
+      nbElDVect= getVarElNbDVect(VMD%ED,'',err)
 
 ! ECRITURE DU FICHIER VAR
       filename_ext = trim(filename)//'.var'
@@ -3523,13 +3643,15 @@
       
 ! STRUCTURE DE L'ELEMENT
       write(IOS_VAR,'(a)') 'TETRA'
-      write(IOS_VAR,'(i0,1x,i0,1x,i0)') nbElNode, nbElVect, nbElDNode
+      write(IOS_VAR,'(i0,1x,i0,1x,i0,1x,i0)') 
+     &  nbElNode, nbElVect, nbElDNode, nbElDVect
       write(IOS_VAR,
-     & '(i0,1x,i0,1x,i0,1x,i0,1x,i0,1x,i0,1x,i0,1x,i0,1x,i0,1x,i0)')
+     &'(i0,1x,i0,1x,i0,1x,i0,1x,i0,1x,i0,1x,i0,1x,i0,1x,i0,1x,i0,1x,i0)'
+     & )
      & nbElVert*nbVertNode, nbElEdge*nbEdgeNode, nbElFace*nbFaceNode,
      & nbIntNode, nbElEdge*nbEdgeVect, nbElFace*nbFaceVect, 
      & nbElVert*nbVertDNode, nbElEdge*nbEdgeDNode, nbElFace*nbFaceDNode,
-     & nbIntDNode
+     & nbIntDNode, nbElEdge*nbEdgeDVect
      
 ! LISTE DES VARIABLES
       write(IOS_VAR,'(i0)') VMD%nbVar+VMD%nbOpt
@@ -3762,44 +3884,64 @@
       character(len=16)                         :: InterpTypeF
       character(len=16)                         :: InterpTypeTau
       character(len=16)                         :: InterpTypeSij
-      character(len=16)                         :: InterpTypeB
+      character(len=16)                         :: InterpTypeH
       character(len=16)                         :: InterpTypeE
+      character(len=16)                         :: InterpTypeHVect
       integer                                   :: nbElVert
       integer                                   :: nbElEdge
       logical                                   :: ldum
+      logical                                   :: ldum1 
       integer                                   :: idum
 
 ! CHERCHE LE TYPE D'INTERPOLANT DE TAU ET F
       InterpTypeF   = getVarInterpType(ED, 'F1', err)
       InterpTypeTau = getVarInterpType(ED, 'T11', err)
       InterpTypeSij = getVarInterpType(ED, 'S11', err)
-      InterpTypeB   = getVarInterpType(ED, 'H1', err)
+      InterpTypeH   = getVarInterpType(ED, 'H1', err)
       InterpTypeE   = getVarInterpType(ED, 'E1', err)
+      InterpTypeHVect = getVarInterpType(ED, 'H', err)
 
 ! CHERCHE LES INFORMATIONS SUR L'ELEMENT DE REFERENCE
       nbElVert = getElNbVert(ED,err)
       nbElEdge = getElNbEdge(ED,err)
 
+      if(
+     &   InterpTypeF=='P1LAGRDG' .OR. InterpTypeTau=='P1LAGRDG' .OR.
+     &   InterpTypeH=='P1LAGRDG' .OR. InterpTypeE=='P1LAGRDG' .OR.
+     &   InterpTypeSij=='P1LAGRDG' ) 
+     &   VMD%FT%isP1 = .true.
+
       ldum = .false.
       if(
      &   InterpTypeF=='P2LAGRDG' .OR. InterpTypeTau=='P2LAGRDG' .OR.
-     &   InterpTypeB=='P2LAGRDG' .OR. InterpTypeE=='P2LAGRDG' .OR.
+     &   InterpTypeH=='P2LAGRDG' .OR. InterpTypeE=='P2LAGRDG' .OR.
      &   InterpTypeSij=='P2LAGRDG' ) 
      &   ldum = .true.
+
+      ldum1 = .false.
+      if(InterpTypeHVect=='NEDELECI0DG') ldum1 = .true.
 
 ! ALLOCATION DES TABLES
       if(ldum)then 
          VMD%FT%isP2 = .true.
+         VMD%FT%isP1 = .true.
          idum        = (nbElVert+nbElEdge)*VMD%nbElement
          
          allocate(VMD%FT%faceNumP(idum,4), stat=err)
          allocate(VMD%FT%ElNumP(idum,4), stat=err)
 
-      else
+      elseif(VMD%FT%isP1)then
          idum = (nbElVert)*VMD%nbElement
          allocate(VMD%FT%faceNumP(idum,4), stat=err)
          allocate(VMD%FT%ElNumP(idum,4), stat=err)
       endif
+
+      if(ldum1)then 
+         VMD%FT%isN1 = .true.
+         idum = nbElEdge*VMD%nbElement
+         allocate(VMD%FT%FaceNumV(idum,4), stat=err)
+         allocate(VMD%FT%ElNumV(idum,4), stat=err)
+      endif 
 
       if(err/=0)then
           err = MEMORY_ERR()
@@ -3829,6 +3971,7 @@
       integer,dimension(:,:),pointer            :: elFaceGraph  =>NULL()
       integer,dimension(:,:),pointer            :: elEdgeGraph  =>NULL()
       integer                                   :: elOffSet 
+      integer                                   :: elOffsetVect
       integer                                   :: elNbVert
       integer                                   :: elNbEdgeNode
       integer                                   :: elNbFaceNode
@@ -3841,17 +3984,29 @@
       integer                                   :: nbElTotNode
       integer,dimension(4)                      :: vectFace
       integer,dimension(4)                      :: vectFaceAssEl
+      integer,dimension(4)                      :: vectFace1 
+      integer,dimension(4)                      :: vectFaceAssEl1
       integer,dimension(4,4)                    :: MappingMat
+      integer,dimension(4,3)                    :: Face2Edge
       integer                                   :: noeud1
       integer                                   :: noeud2
       integer                                   :: position1
       integer                                   :: position2
       integer                                   :: positionNdEdge
+      integer                                   :: positionEdge 
       integer,dimension(:),pointer              :: tempVect
       character(len=16)                         :: InterpTypeF
       character(len=16)                         :: InterpTypeTau
       character(len=8)                          :: filename
       integer                                   :: a
+      integer                                   :: idum  
+      logical                                   :: notFound
+      logical                                   :: isPeriodicFace
+
+      integer                                   :: rank 
+
+! ACQUISITION DU RANG 
+      call MPI_COMM_RANK(MPI_COMM_WORLD,rank,err)
 ! VERIFICATION
       if(.not. VMD%INITIALIZED)then
          err = FAILURE()
@@ -3863,6 +4018,11 @@
 
 ! CREATION DU MAPPING
 ! ATTENTION : ON CONSIDERE UN TETRAHEDRE
+! EX. MappingMat(i,j) = k : LES NOEUDS GEO CORRESPONDANT AUX POSITIONS
+! i ET j ENCADRENT LE NOEUD SUR LE EDGE k
+! NOTE : POUR LES EDGES ELEMENTS, ON UTILISE LA MEME TABLE, MAIS ON 
+! SOUSTRAIT LE NOMBRE DE NOEUD SUR LES SOMMETS POUR AVOIR LA POSITION 
+! DANS LA TABLE. 
       MappingMat      = 0
       MappingMat(1,2) = 5
       MappingMat(1,3) = 7
@@ -3876,6 +4036,23 @@
       MappingMat(3,2) = MappingMat(2,3)
       MappingMat(4,2) = MappingMat(2,4)
       MappingMat(4,3) = MappingMat(3,4)
+
+! MAPPING ENTRE LES FACES ET LES EDGES 
+! EX. Face2Edge(i,j) : LA FACE i CONTIENT LE EDGE j QUI EST 
+! NUMEROTE PAR CE QUE Face2Edge(i,j) EGALE
+! SELON LES TABLES ElFaceGraph et ElEdgeGraph
+      Face2Edge(1,1)  = 1 
+      Face2Edge(1,2)  = 2 
+      Face2Edge(1,3)  = 3 
+      Face2Edge(2,1)  = 1 
+      Face2Edge(2,2)  = 4 
+      Face2Edge(2,3)  = 5 
+      Face2Edge(3,1)  = 2 
+      Face2Edge(3,2)  = 5
+      Face2Edge(3,3)  = 6 
+      Face2Edge(4,1)  = 3 
+      Face2Edge(4,2)  = 4 
+      Face2Edge(4,3)  = 6
 
 ! RECUPERE LES CARACTERISTIQUES DE L ELEMENT DE REFERENCE
       nbElTotNode = getVarElNbNode(ED,'',err)
@@ -3903,13 +4080,12 @@
 !              COMPOSANTE DE TAU (TAU33) POUR CREER LA TABLE DE 
 !              CORRESPONDANCE. DE TOUTE MANIERE, LES COMPOSANTES ONT LE 
 !              MEME NOMBRE DE DDL
-!       if(InterpTypeF>=InterpTypeTau)then
-!          elOffSet = getVarElNbNode(VMD%ED,'',err) + 
-!      &              getVarElNbVect(VMD%ED,'', err) + 1
-!       else
+
          elOffSet = getVarElNbNode(VMD%ED,'',err) + 
      &              getVarElNbVect(VMD%ED,'', err) + 1 
-!       endif
+
+         elOffsetVect = elOffSet + GetVarElNbDNode(VMD%ED,'',err)
+
 ! ET S'ASSURER QUE P2 PEUT ETRE BIEN CALCULE QUI A ASSEZ DE NOEUDS (SOMMET ET ARRETE)
 ! IL FAUT CHOISIR LE OFFSET DE SORTE QU'IL COMMENCE AU PLUS RICHE
 ! APRES DANS LA FONCTION GETFLUXTABLE, ON AJUSTE LE OFFSET POUR L'AUTRE
@@ -3929,7 +4105,7 @@
       do i = 1, VMD%nbElement
 
          do j = 1, elNbFace
-
+            isPeriodicFace = .false. 
 ! INITIALISATION DES TABLES DE NUMEROTATION A L ELEMENT AUQUEL
 ! APPARTIENT LE NOEUD
 ! CECI PERMET DE GERER LES NOEUDS QUI N APPARTIENNENT PAS A LA FACE
@@ -3941,12 +4117,12 @@
      &              VMD%connect(elOffset:elOffSet+elNbVert+elNbEdge-1,i)
 
                VMD%FT%ElNumP(((elNbVert+elNbEdge)*(i-1)+1):
-     &            ((elNbVert+elNbEdge)*(i-1)+elNbVert),j)= i
+     &            ((elNbVert+elNbEdge)*(i-1)+elNbVert+elNbEdge),j)= i
 
 ! ON VA CHERCHER LES SOMMETS
                vectFace = VMD%FT%faceNumP(((elNbVert+elNbEdge)*(i-1)+1):  
      &            ((elNbVert+elNbEdge)*(i-1)+elNbVert),j)
-            else
+            elseif(VMD%FT%isP1)then
 
                VMD%FT%faceNumP((elNbVert*(i-1)+1):  
      &            (elNbVert*(i-1)+elNbVert),j)=
@@ -3959,14 +4135,40 @@
      &            (elNbVert*(i-1)+elNbVert),j)
             endif
 
+            if(VMD%FT%isN1)then       
+
+               VMD%FT%faceNumV((elNbEdge*(i-1)+1):  
+     &            (elNbEdge*(i-1)+elNbEdge),j)=
+     &             VMD%connect(elOffsetVect:elOffsetVect+elNbEdge-1,i) 
+               VMD%FT%ElNumV((elNbEdge*(i-1)+1):  
+     &            (elNbEdge*(i-1)+elNbEdge),j)= i
+
+            endif
+
 ! ON INITIALISE LES ELEMENTS CORRESPONDANTS A L AUTO-REFERENCE
             vectFaceAssEl = i
 
 ! ON IDENTIFIE L'ELEMENT QUI PARTAGE LA FACE 
             neiE = VMD%neighbor(i,j,1)
             if(neiE==0)then
-               neiE=i
-               neiF=j
+! ON REGARDE S'IL Y A UNE CONDITION PÉRIODIQUE 
+               if(VMD%isPeriodic .and. VMD%cdnPeriodicDG(i,j,1)/=0)then
+                  neiE = VMD%cdnPeriodicDG(i,j,1)
+                  l = 1
+                  notFound = .true. 
+                  do while(notFound)
+                     if(VMD%cdnPeriodicDG(neiE,l,1) == i)then
+                        neiF = l 
+                        a = VMD%cdnPeriodicDG(neiE,l,2)
+                        notFound = .false. 
+                     endif
+                     l = l + 1
+                  enddo
+                  isPeriodicFace = .true. 
+               else 
+                  neiE=i
+                  neiF=j
+               endif 
             else
 ! ON IDENTIFIE LA FACE QUI CORRESPOND DU POINT DE VUE DE CET ELEMENT
                neiF = VMD%neighbor(i,j,2)
@@ -3974,40 +4176,224 @@
 
 ! NOTE LES NOEUDS CORRESPONDANTS
             do l = 1, elNbFaceVert
-               if(
-     &            VMD%connect(elFaceGraph(1,neiF),neiE)
-     &            -VMD%connect(elFaceGraph(l,j),i)==0
-     &           )then
-                  vectFace(elFaceGraph(l,j)) = VMD%connect
-     &            (
-     &            (elFaceGraph(1,neiF)+elOffSet-1),
-     &            neiE
-     &            )
-                  vectFaceAssEl(elFaceGraph(l,j)) = neiE
-               elseif(
-     &            VMD%connect(elFaceGraph(2,neiF),neiE)
-     &            -VMD%connect(elFaceGraph(l,j),i)==0
-     &           )then
-                  vectFace(elFaceGraph(l,j))= VMD%connect
-     &            (
-     &            (elFaceGraph(2,neiF)+elOffSet-1),
-     &            neiE
-     &            )
-                  vectFaceAssEl(elFaceGraph(l,j)) = neiE
-               elseif(
-     &            VMD%connect(elFaceGraph(3,neiF),neiE)
-     &            -VMD%connect(elFaceGraph(l,j),i)==0
-     &           )then
-                  vectFace(elFaceGraph(l,j))= VMD%connect
-     &            (
-     &            (elFaceGraph(3,neiF)+elOffSet-1),
-     &            neiE
-     &            )
-                  vectFaceAssEl(elFaceGraph(l,j)) = neiE
+
+               if(isPeriodicFace)then 
+
+                  if(VMD%FT%isP1)then  
+                     idum = elFaceGraph(l,j)
+                     idum=VMD%cdnPeriodicDGNod(VMD%connect(idum,i),j,a)
+                     if(
+     &                idum-VMD%connect(elFaceGraph(1,neiF),neiE)==0
+     &                 )then
+                        vectFace(elFaceGraph(l,j)) = VMD%connect
+     &                  (
+     &                  (elFaceGraph(1,neiF)+elOffSet-1),
+     &                  neiE
+     &                  )
+                        vectFaceAssEl(elFaceGraph(l,j)) = neiE
+                     elseif(
+     &                idum-VMD%connect(elFaceGraph(2,neiF),neiE)==0
+     &                      )then
+                        vectFace(elFaceGraph(l,j)) = VMD%connect
+     &                  (
+     &                  (elFaceGraph(2,neiF)+elOffSet-1),
+     &                  neiE
+     &                  )
+                        vectFaceAssEl(elFaceGraph(l,j)) = neiE 
+                     elseif(
+     &                idum-VMD%connect(elFaceGraph(3,neiF),neiE)==0
+     &                     )then
+                        vectFace(elFaceGraph(l,j)) = VMD%connect
+     &                  (
+     &                  (elFaceGraph(3,neiF)+elOffSet-1),
+     &                  neiE
+     &                  )
+                        vectFaceAssEl(elFaceGraph(l,j)) = neiE
+
+                     else 
+                       err = INVALID_ARG_ERR()
+                       call WriteErrMessage(err,'FluxExtNode0')
+                       return
+                     endif
+
+                  endif
+
+                  if(VMD%FT%isP2)then 
+! ICI l EST CONSIDERE COMME LE NOMBRE DE EDGE SUR LA FACE 
+                     idum = Face2Edge(j,l)
+                     noeud1 = VMD%connect(elEdgeGraph(1,idum),i)
+                     noeud2 = VMD%connect(elEdgeGraph(2,idum),i)
+                     noeud1 = VMD%cdnPeriodicDGNod(noeud1,j,a)
+                     noeud2 = VMD%cdnPeriodicDGNod(noeud2,j,a)
+                     vectFace1 = VMD%connect(1:elNbVert, neiE)
+! LEUR POSITION COLONNE DANS LA LIGNE DE L'ELEMENT DANS LE TABLEAU 
+! CONNECT                
+                     position1 = 
+     &                maxloc(vectFace1,dim=1,mask=(vectFace1==noeud1))
+                     position2 =
+     &                maxloc(vectFace1,dim=1,mask=(vectFace1==noeud2))
+                  
+                     if(position1 /= 0 .and. position2 /=0)then
+! ON CHERCHE LA POSITION DU NOEUD SUR L'ARRETE DANS CONNECT. A NOTER, ON
+! PREND EN CONSIDERATION QUE L'ELEMENT DU CHAMP DE VITESSE EST PLUS 
+! RICHE QUE CELUI DE F OU TAU.
+                        positionNdEdge=MappingMat(position1,position2)
+
+! ON TROUVE LE NOEUD ANALOGUE DANS L'ELEMENT ASSOCIE ET ON L'INSERE
+                        VMD%FT%faceNumP
+     &                  ((elNbVert+elNbEdge)*(i-1)+elNbVert+idum,j) = 
+     &                  VMD%connect(positionNdEdge+elOffSet-1,neiE)
+                        VMD%FT%ElNumP
+     &                   ((elNbVert+elNbEdge)*(i-1)+elNbVert+idum,j) =
+     &                   neiE 
+                     else 
+
+                         positionNdEdge = 
+     &                   MappingMat(elEdgeGraph(1,l),elEdgeGraph(2,l))
+                        VMD%FT%faceNumP
+     &                   ((elNbVert+elNbEdge)*(i-1)+elNbVert+idum,j) = 
+     &                     VMD%connect(positionNdEdge+elOffSet-1,i)
+                        VMD%FT%ElNumP
+     &                   ((elNbVert+elNbEdge)*(i-1)+elNbVert+idum,j) = 
+     &                     i
+
+                     endif
+
+                  endif 
+
+
+                  if(VMD%FT%isN1)then
+! ICI l EST CONSIDERE COMME LE NOMBRE DE EDGE SUR LA FACE 
+                     idum = Face2Edge(j,l)
+                     noeud1 = VMD%connect(elEdgeGraph(1,idum),i)
+                     noeud2 = VMD%connect(elEdgeGraph(2,idum),i)
+                     noeud1 = VMD%cdnPeriodicDGNod(noeud1,j,a)
+                     noeud2 = VMD%cdnPeriodicDGNod(noeud2,j,a)
+                     vectFace1 = VMD%connect(1:elNbVert, neiE)
+! LEUR POSITION COLONNE DANS LA LIGNE DE L'ELEMENT DANS LE TABLEAU 
+! CONNECT                
+                     position1 = 
+     &                maxloc(vectFace1,dim=1,mask=(vectFace1==noeud1))
+                     position2 =
+     &                maxloc(vectFace1,dim=1,mask=(vectFace1==noeud2))
+                  
+                     if(position1 /= 0 .and. position2 /=0)then
+                        positionEdge = MappingMat(position1,position2)
+     &                   - elNbVert
+
+                        VMD%FT%faceNumV(elNbEdge*(i-1)+idum,j) = 
+     &                  VMD%connect(elOffsetVect+positionEdge-1,neiE)
+
+                        VMD%FT%ElNumV(elNbEdge*(i-1)+idum,j) = neiE 
+
+                     endif
+
+                  endif
+
                else
-                  err = INVALID_ARG_ERR()
-                  call WriteErrMessage(err,'FluxExtNode1')
-                  return
+
+                  if(VMD%FT%isP1)then
+                     if(
+     &                  VMD%connect(elFaceGraph(1,neiF),neiE)
+     &                  -VMD%connect(elFaceGraph(l,j),i)==0
+     &               )then
+                        vectFace(elFaceGraph(l,j)) = VMD%connect
+     &                  (
+     &                  (elFaceGraph(1,neiF)+elOffSet-1),
+     &                  neiE
+     &                  )
+                        vectFaceAssEl(elFaceGraph(l,j)) = neiE
+                     elseif(
+     &                  VMD%connect(elFaceGraph(2,neiF),neiE)
+     &                  -VMD%connect(elFaceGraph(l,j),i)==0
+     &                  )then
+                        vectFace(elFaceGraph(l,j))= VMD%connect
+     &                  (
+     &                  (elFaceGraph(2,neiF)+elOffSet-1),
+     &                  neiE
+     &                  )
+                        vectFaceAssEl(elFaceGraph(l,j)) = neiE
+                     elseif(
+     &                  VMD%connect(elFaceGraph(3,neiF),neiE)
+     &                  -VMD%connect(elFaceGraph(l,j),i)==0
+     &                  )then
+                        vectFace(elFaceGraph(l,j))= VMD%connect
+     &                  (
+     &                  (elFaceGraph(3,neiF)+elOffSet-1),
+     &                  neiE
+     &                  )
+                        vectFaceAssEl(elFaceGraph(l,j)) = neiE
+                     else
+                        err = INVALID_ARG_ERR()
+                        call WriteErrMessage(err,'FluxExtNode1')
+                        return
+                     endif
+                  endif
+
+
+                  if(VMD%FT%isN1)then
+! ICI l EST CONSIDERE COMME LE NOMBRE DE EDGE SUR LA FACE 
+                     idum = Face2Edge(j,l)
+                     noeud1 = VMD%connect(elEdgeGraph(1,idum),i)
+                     noeud2 = VMD%connect(elEdgeGraph(2,idum),i)
+                     vectFace1 = VMD%connect(1:elNbVert, neiE)
+! LEUR POSITION COLONNE DANS LA LIGNE DE L'ELEMENT DANS LE TABLEAU 
+! CONNECT                
+                     position1 = 
+     &                maxloc(vectFace1,dim=1,mask=(vectFace1==noeud1))
+                     position2 =
+     &                maxloc(vectFace1,dim=1,mask=(vectFace1==noeud2))
+                  
+                     if(position1 /= 0 .and. position2 /=0)then
+                        positionEdge = MappingMat(position1,position2)
+     &                  - elNbVert
+                        VMD%FT%faceNumV(elNbEdge*(i-1)+idum,j) = 
+     &                  VMD%connect(elOffsetVect+positionEdge-1,neiE)
+
+                        VMD%FT%ElNumV(elNbEdge*(i-1)+idum,j) = neiE 
+
+                     endif
+                  endif
+
+                  if(VMD%FT%isP2)then 
+! ICI l EST CONSIDERE COMME LE NOMBRE DE EDGE SUR LA FACE 
+                     idum = Face2Edge(j,l)
+                     noeud1 = VMD%connect(elEdgeGraph(1,idum),i)
+                     noeud2 = VMD%connect(elEdgeGraph(2,idum),i)
+                     vectFace1 = VMD%connect(1:elNbVert, neiE)
+! LEUR POSITION COLONNE DANS LA LIGNE DE L'ELEMENT DANS LE TABLEAU 
+! CONNECT                
+                     position1 = 
+     &                maxloc(vectFace1,dim=1,mask=(vectFace1==noeud1))
+                     position2 =
+     &                maxloc(vectFace1,dim=1,mask=(vectFace1==noeud2))
+                  
+                     if(position1 /= 0 .and. position2 /=0)then
+! ON CHERCHE LA POSITION DU NOEUD SUR L'ARRETE DANS CONNECT. A NOTER, ON
+! PREND EN CONSIDERATION QUE L'ELEMENT DU CHAMP DE VITESSE EST PLUS 
+! RICHE QUE CELUI DE F OU TAU.
+                        positionNdEdge=MappingMat(position1,position2)
+
+! ON TROUVE LE NOEUD ANALOGUE DANS L'ELEMENT ASSOCIE ET ON L'INSERE
+                        VMD%FT%faceNumP
+     &                    ((elNbVert+elNbEdge)*(i-1)+elNbVert+idum,j) = 
+     &                     VMD%connect(positionNdEdge+elOffSet-1,neiE)
+                        VMD%FT%ElNumP
+     &                    ((elNbVert+elNbEdge)*(i-1)+elNbVert+idum,j) = 
+     &                     neiE 
+                     else 
+
+                        positionNdEdge = 
+     &                   MappingMat(elEdgeGraph(1,l),elEdgeGraph(2,l))
+                        VMD%FT%faceNumP
+     &                   ((elNbVert+elNbEdge)*(i-1)+elNbVert+idum,j) = 
+     &                     VMD%connect(positionNdEdge+elOffSet-1,i)
+                        VMD%FT%ElNumP
+     &                  ((elNbVert+elNbEdge)*(i-1)+elNbVert+idum,j) = i
+
+                     endif
+
+                  endif 
                endif
             enddo
            
@@ -4019,45 +4405,7 @@
                VMD%FT%ElNumP(((elNbVert+elNbEdge)*(i-1)+1):
      &            ((elNbVert+elNbEdge)*(i-1)+elNbVert),j)= vectFaceAssEl
 
-! ON COMPLETE POUR LES NOEUDS SUR LES EDGES
-               tempVect = VMD%connect(elOffset:nbElTotNode,neiE)
-
-               do l = 1, elNbEdge
-                  noeud1 = vectFace(elEdgeGraph(1,l))
-                  noeud2 = vectFace(elEdgeGraph(2,l))
-! LEUR POSITION COLONNE DANS LA LIGNE DE L'ELEMENT DANS LE TABLEAU 
-! CONNECT                
-                  position1 = 
-     &            maxloc(tempVect,dim=1,mask=(tempVect==noeud1))
-                  position2 =
-     &            maxloc(tempVect,dim=1,mask=(tempVect==noeud2))
-                  if(position1 == 0 .or. position2 ==0)then
-                     positionNdEdge = 
-     &                   MappingMat(elEdgeGraph(1,l),elEdgeGraph(2,l))
-                     VMD%FT%faceNumP
-     &                     ((elNbVert+elNbEdge)*(i-1)+elNbVert+l,j) = 
-     &                       VMD%connect(positionNdEdge+elOffSet-1,i)
-                     VMD%FT%ElNumP
-     &                     ((elNbVert+elNbEdge)*(i-1)+elNbVert+l,j) = i
-
-                  else
-
-! ON CHERCHE LA POSITION DU NOEUD SUR L'ARRETE DANS CONNECT. A NOTER, ON
-! PREND EN CONSIDERATION QUE L'ELEMENT DU CHAMP DE VITESSE EST PLUS 
-! RICHE QUE CELUI DE F OU TAU.
-                     positionNdEdge = MappingMat(position1,position2)
-
-! ON TROUVE LE NOEUD ANALOGUE DANS L'ELEMENT ASSOCIE ET ON L'INSERE
-                     VMD%FT%faceNumP
-     &                       ((elNbVert+elNbEdge)*(i-1)+elNbVert+l,j) = 
-     &               VMD%connect(positionNdEdge+elOffSet-1,neiE)
-                     VMD%FT%ElNumP
-     &                   ((elNbVert+elNbEdge)*(i-1)+elNbVert+l,j) = neiE         
-                  endif
-
-               enddo
-
-            else
+            elseif(VMD%FT%isP1)then
                VMD%FT%faceNumP((elNbVert*(i-1)+1):
      &                      (elNbVert*(i-1)+elNbVert),j)= vectFace
                VMD%FT%ElNumP((elNbVert*(i-1)+1):
@@ -4068,10 +4416,16 @@
           enddo
 
       enddo
-
+!          write(6,*) size(VMD%FT%FaceNumV,1), size(VMD%FT%FaceNumV,2)
+!       do j = 1,size(VMD%FT%FaceNumV,1)
+!       write(911+rank,*) VMD%FT%FaceNumV(j,1),VMD%FT%FaceNumV(j,2),
+!      & VMD%FT%FaceNumV(j,3),
+!      &VMD%FT%FaceNumV(j,4)
+!       enddo
 !  DESALLOCATION DES TABLES
       if(associated(tempVect)) deallocate(tempVect)
       nullify(elFaceGraph)
+      nullify(elEdgeGraph)
       nullify(tempVect)
       return
       end subroutine FluxExtNode
@@ -4299,7 +4653,7 @@
       endif
 
       call LocalVirtMeshInitialize(MD,MD%GLB,MD%LOC,isDG,err)
-      
+
       call BuildRestExps(MD, MD%GLB, MD%LOC, err) 
 
       if(isDG)then 
@@ -4930,6 +5284,7 @@
       integer                                   :: nbElVect     = 0
       integer                                   :: nbElVert     = 0
       integer                                   :: nbElDNode    = 0
+      integer                                   :: nbElDVect    = 0
       integer                                   :: rank
 
 ! INITIALISATION
@@ -4938,6 +5293,7 @@
       nbElVect = getVarElNbVect(LOC%ED, '', err)
       nbElVert = getElNbVert(LOC%ED, err)
       nbElDNode= GetVarElNbDNode(LOC%ED, '',err)
+      nbElDVect= getVarElNbDVect(LOC%ED,'',err)
        
 ! RECHERCHE ET ACQUISITION DE LA DIMENSION ET DU NOMBRE D'ELEMENT
       call MPI_COMM_RANK(MPI_COMM_WORLD,rank,err)
@@ -4947,8 +5303,8 @@
 ! ALLOCATION DES TABLES
       allocate
      &  (
-     &  LOC%connect(nbElNode+nbElVect+nbElDNode, LOC%nbElement),
-     &  stat = err
+     &  LOC%connect(nbElNode+nbElVect+nbElDNode+nbElDVect, 
+     &  LOC%nbElement),stat = err
      &  )
       if(err == 0) allocate(LOC%ElTag(LOC%nbElement), stat = err)
       if(err /= 0) then 
@@ -7829,6 +8185,9 @@
       integer                                   :: f3
       double precision                          :: sign 
       double precision                          :: jac2D
+      integer                                   :: idum 
+      integer, dimension(:,:), pointer          ::ElEdgeGraph=> NULL()
+      integer                                   :: element
 
 ! VERIFICATION
       if(.not. MD%INITIALIZED)then
@@ -7847,6 +8206,8 @@
       call getQuadPoint(MD%LOC%QD,2,Quad2D,err)
       call getQuadWeight(MD%LOC%QD,2,Weight2D,err)
 
+      call getElEdgeGraph(MD%LOC%ED, elEdgeGraph, err)
+
 ! ATTENTION : POUR LE MOMENT, ON NE GERE PAS DEUX VARIABLES DG EN MEME 
 !             TEMPS 
 
@@ -7863,7 +8224,7 @@
             offSet = MD%LOC%nbNode - MD%LOC%nbElement*elNbDNode
          endif
          do i = 1, MD%LOC%Var(ID)%nbDOF
-            if(MD%LOC%Var(ID)%vect) then
+            if(MD%LOC%Var(ID)%vect .and. .not. MD%LOC%Var(ID)%disc) then
                if(isEdgeVect)then 
                   if(MD%LOC%Var(ID)%numbr(i)<=MD%LOC%nbUnknown .or. 
      &               MD%LOC%nbEdgeTag(i)==0)then  
@@ -7930,7 +8291,8 @@
               endif
 
 
-            elseif(MD%LOC%Var(ID)%disc)then
+            elseif(MD%LOC%Var(ID)%disc .and. 
+     &                           .not. MD%LOC%Var(ID)%vect)then
 
                   call InitialSolution
      &            (
@@ -7938,6 +8300,49 @@
      &            SolInit
      &            )
                   SOL(MD%LOC%Var(ID)%numbr(i)) = SolInit
+
+            elseif( MD%LOC%Var(ID)%disc .and. MD%LOC%Var(ID)%vect .and. 
+     &             MD%LOC%Var(ID)%EdgeVect )then  
+! ATTENTION : ON PREND EN CONSIDERATION QU'IL Y A QUE 6 DDL POUR LES EDGES 
+!             VECTORIELS POUR DG PAR ELEMENT ET QU'ILS SONT NUMEROTES DE 
+!             FACON CONTINUS : EL 1 : 1 2 3 4 5 6, EL 2 : 7 8 9 10 11 12, ...
+                  idum = mod(i,6) 
+                  element = i/6 + 1
+                  if(idum==0)then 
+                    idum = 6
+                    element = element - 1;
+                  endif 
+
+                  e1 = elEdgeGraph(1,idum)
+                  e2 = elEdgeGraph(2,idum)
+                  e1 = MD%LOC%connect(e1,element)
+                  e2 = MD%LOC%connect(e2,element)
+
+                  if(e2<e1)then
+                     idum = e2 
+                     e2 = e1
+                     e1 = idum
+                  endif 
+                     
+                  coord1  = MD%LOC%coord(:,e1) 
+                  coord2  = MD%LOC%coord(:,e2) 
+                  vect    = coord2 - coord1
+                     
+                  SolInit = 0.0d0
+                  do k = 1, nbQuad
+                     coord = coord1 + Quad(1,k)*vect
+
+                     call InitialSolution
+     &               (
+     &               trim(MD%LOC%Var(ID)%name),coord,dtmp
+     &               )
+                     SolInit = SolInit 
+     &                       + (vect(1)*dtmp(1)
+     &                       +  vect(2)*dtmp(2)
+     &                       +  vect(3)*dtmp(3))*Weight(k)
+                  enddo
+                  SOL(MD%LOC%Var(ID)%numbr(i)) = SolInit
+
 
             else
                if(MD%LOC%Var(ID)%numbr(i)<=MD%LOC%nbUnknown .or. 
@@ -7965,7 +8370,10 @@
          do i = 1, MD%LOC%INbDOF
             SOL(MD%LOC%Inumbr(i)) = 1.0d-6
          enddo
-      endif        
+      endif   
+
+! DEALLOCATION/NULLIFY
+      nullify(elEdgeGraph)     
 
       err = OK()
       return
@@ -8248,27 +8656,32 @@
       integer                                :: ID 
       integer                                :: elNbFace
       integer                                :: rank 
-      integer                                :: nbGlbNode
-      integer                                :: nbLocNode
+      integer                                :: nbGlbDDL
+      integer                                :: nbLocDDL
       integer                                :: nbElVert 
       integer                                :: nbElEdge
-      integer                                :: nbNodeEl
+      integer                                :: nbDDLEl
       integer                                :: nbGlbElement
       integer                                :: nbLocElement
       integer                                :: nbGlbDGGeoShareNode
       integer                                :: nbGlbDGEdgeShareNode
-      integer                                :: nbTotGlbDGShareNode
-      integer                                :: nbLocDGShareNode
+      integer                                :: nbGlbDGVectEdgeShareDDL
+      integer                                :: nbTotGlbDGShareDDL
+      integer                                :: nbLocDGShareDDL
       integer                                :: offSetGlbDGGeoNode
       integer                                :: offSetLocDGGeoNode
+      integer                                :: offSetGlbDGEdgeNode
+      integer                                :: offSetLocDGEdgeNode
       integer                                :: offSetDGElNode
       integer                                :: nbGlbDGDDLShare
       integer                                :: nbElVect
-      integer, dimension(:), pointer         :: RestSharedNode => NULL() 
-      integer, dimension(:), pointer         :: ExpSharedNode  => NULL()
+      integer                                :: nbElDNode
+      integer, dimension(:), pointer         :: RestSharedDDL  => NULL() 
+      integer, dimension(:), pointer         :: ExpSharedDDL   => NULL()
       integer, dimension(:), pointer         :: offSetVarDG    => NULL()
-      character(len=8)                       :: var 
-      
+      character(len=16)                      :: var 
+      integer                                :: offSetDGElVect
+
 ! ACQUISITION DU RANG DU PROCESSUS
       call MPI_Comm_Rank(MPI_COMM_WORLD, rank, err)
 
@@ -8281,24 +8694,33 @@
       idum2    = getElVarNbFaceNode(LOC%ED,'',err)
       idum3    = getElVarNbIntNode(LOC%ED,'',err)
       nbElVect = getVarElNbVect(LOC%ED, '', err)
+      nbElDNode= getVarElNbDNode(LOC%ED, '', err)
       offSetDGElNode = nbElVert + idum1*nbElEdge + idum2*elNbFace +  
-     &                 idum3 + nbElVect !nbElVert+nbElEdge
-
+     &                 idum3 + nbElVect 
+      offSetDGElVect = offSetDGElNode + nbElDNode 
+      nbGlbDDL = 0
+      nbLocDDL = 0
       if(GLB%FT%isP2)then
-         nbGlbNode = (nbElVert+nbElEdge)*GLB%nbElement
-         nbLocNode = (nbElVert+nbElEdge)*LOC%nbElement
-!          offSetDGElNode = GLB%nbGeoNode  + GLB%nbEdgeNode 
-!      &             + GLB%nbFaceNode + GLB%nbIntNode !nbElVert+nbElEdge
-      else
-         nbGlbNode = (nbElVert)*GLB%nbElement
-         nbLocNode = (nbElVert)*LOC%nbElement
-!          offSetDGElNode = nbElVert
+         nbGlbDDL = (nbElVert+nbElEdge)*GLB%nbElement
+         nbLocDDL = (nbElVert+nbElEdge)*LOC%nbElement
+      elseif(GLB%FT%isP1)then
+         nbGlbDDL = (nbElVert)*GLB%nbElement
+         nbLocDDL = (nbElVert)*LOC%nbElement
       endif 
+
+      if(GLB%FT%isN1)then
+         nbGlbDDL = nbGlbDDL + (nbElEdge)*GLB%nbElement
+         nbLocDDL = nbLocDDL + (nbElEdge)*LOC%nbElement
+      endif 
+
       offSetGlbDGGeoNode = nbElVert*GLB%nbElement
       offSetLocDGGeoNode = nbElVert*LOC%nbElement
 
-! ALLOCATION DE LA TABLE DE RESTRICTION DES NOEUDS DG PARTAGES
-      allocate(RestSharedNode(nbGlbNode), stat=err)
+      offSetGlbDGEdgeNode = (nbElVert+nbElEdge)*GLB%nbElement
+      offSetLocDGEdgeNode = (nbElVert+nbElEdge)*LOC%nbElement
+
+! ALLOCATION DE LA TABLE DE RESTRICTION DES DDL DG PARTAGES
+      allocate(RestSharedDDL(nbGlbDDL), stat=err)
       if(err==0) allocate(offSetVarDG(MAXELVAR), stat=err)
       if(err /= 0)then 
          err = MEMORY_ERR()
@@ -8307,14 +8729,15 @@
       endif
 
 ! INITIALISATION
-      call IZEROS(nbGlbNode, RestSharedNode)
-      nbGlbDGGeoShareNode  = 0
-      nbGlbDGEdgeShareNode = 0
-      nbTotGlbDGShareNode  = 0 
-      nbLocDGShareNode     = 0 
+      call IZEROS(nbGlbDDL, RestSharedDDL)
+      nbGlbDGGeoShareNode     = 0
+      nbGlbDGEdgeShareNode    = 0
+      nbGlbDGVectEdgeShareDDL = 0
+      nbTotGlbDGShareDDL      = 0 
+      nbLocDGShareDDL         = 0 
 
-! RAPPEL : ON PREND POUR ACQUIS QUE LES NOEUDS DANS LES FLUX TABLES SONT
-!          DANS L'ORDRE SUIVANT:
+! RAPPEL : ON PREND POUR ACQUIS QUE LES DDLS DANS LES FLUX TABLES POUR LES 
+!          NODAUX (FaceNumP) SONT DANS L'ORDRE SUIVANT:
 !          [
 !            GEO DE ELEMENT 1
 !            EDGE DE ELEMENT 1
@@ -8325,52 +8748,98 @@
 !            EDGE DE ELEMENT k
 !            ... 
 !          ]
+!          ON CONSIDERE QUE LES DDLS VECTORIAUX SONT CONSTRUITS DANS UNE 
+!          AUTRE TABLE (FaceNumV) ET QU'ILS ONT UNE NUMEROTATION 
+!          INDEPENDANTE. 
 !          ON PREND AUSSI POUR ACQUIS QUE LES NOEUDS GEO SONT NUMEROTES 
 !          AU COMPLET AVANT LES NOEUDS SUR LES EDGES ET QUE LES NOEUDS 
 !          SUR LES EDGES SONT NUMEROTES AU COMPLET AVANT LES NOEUDS SUR 
-!          LES FACES DANS CONNECT, IE
+!          LES FACES DANS CONNECT ET QUE LES NOEUDS SUR LES FACES SONT 
+!          NUMEROTES, 
+!          IE
 !                          CONNECT
-!                GEO   |    EDGE     |    FACE
-! ELEMENT 1 :  1 2 3 4   9  10 11 12   17 18 19 20
-! ELEMENT 2 :  5 6 7 8   13 14 15 16   21 22 23 24 
+!                GEO   |    EDGE     |    FACE      |   EDGE VECTORIEL
+! ELEMENT 1 :  1 2 3 4   9  10 11 12   17 18 19 20    1  2  3  4   5   6
+! ELEMENT 2 :  5 6 7 8   13 14 15 16   21 22 23 24    7  8  9  10  11  12
 !                               ...
-!          ON CONSIDERE SEULEMENT P1 ET P2. SI VOUS AJOUTEZ D'AUTRES 
-!          TYPES DE NOEUD, JE VOUS SUGGERE D'EMPLOYER LA MEME LOGIQUE.
+!          ON CONSIDERE SEULEMENT P1, P2 ET N1. SI VOUS AJOUTEZ D'AUTRES 
+!          TYPES DE DDL, JE VOUS SUGGERE D'EMPLOYER LA MEME LOGIQUE.
 
 
 ! ON PARCOURT LA TABLE ElNumP.
-! ON VEUT LE NOMBRE DE NOEUDS PAR ELEMENT
-      nbNodeEl = nbElVert
-      if(GLB%FT%isP2) nbNodeEl = nbElVert + nbElEdge
-      do k = 1, nbGlbNode
+! ON VEUT LE NOMBRE DE DDL PAR ELEMENT
+      nbDDLEl = 0
+      if(GLB%FT%isP1) nbDDLEl = nbElVert
+      if(GLB%FT%isP2) nbDDLEl = nbElVert + nbElEdge
+      if(GLB%FT%isN1) nbDDLEl = nbDDLEl + nbElEdge
+      do k = 1, nbGlbDDL
         do i = 1, elNbFace 
-          idum = GLB%FT%ElNumP(k,i)
-! ON TROUVE L'ELEMENT AUQUEL APPARTIENT LE NOEUD COURANT
-          idum1 = (k-1)/nbNodeEl + 1!C'EST = A FLOOR((k-1)/nbNodeEl)+1
-! VERIFICATION QUE LES NOEUDS FONT PARTI DE LA MEME PARTITION
+         if(GLB%FT%isP1) idum = GLB%FT%ElNumP(k,i)
+         if(GLB%FT%isN1) idum = GLB%FT%ElNumV(k,i)
+! ON TROUVE L'ELEMENT AUQUEL APPARTIENT LE DDL COURANT
+          idum1 = (k-1)/nbDDLEl + 1!C'EST = A FLOOR((k-1)/nbDDLEl)+1
+! VERIFICATION QUE LES DDLS FONT PARTI DE LA MEME PARTITION
           if(MD%eMetisPart(idum)/=MD%eMetisPart(idum1))then
-! NOTE : ON PASSE PAR CONNECT POUR S'ASSURER QUE LES NOEUDS DE LA 
+! NOTE : ON PASSE PAR CONNECT POUR S'ASSURER QUE LES DDLS DE LA 
 !        TABLE DE FLUX CORRESPOND A LA POSITION APPROPRIEE DANS LA TABLE 
 !        DE RESTRICTION ET CA FACILITE LA RENUMEROTATION POUR OBTENIR 
 !        L'ORDRE SUIVANT DANS LA TABLE D'EXPANSION : TOUS LES NOEUDS 
-!        GEO, PUIS LES NOEUDS EDGES.
-              idum2 = mod(k-1,nbNodeEl)
-              idum3 = GLB%connect(idum2+1+offSetDGElNode,idum1)
+!        GEO, PUIS LES NOEUDS EDGES, PUIS LES EDGES VECTORIAUX.
+            idum2 = mod(k-1,nbDDLEl)
+            if(GLB%FT%isP1 .or. GLB%FT%isP2)then 
+               idum3 = GLB%connect(idum2+1+offSetDGElNode,idum1)
+            elseif(GLB%FT%isN1)then 
+               idum3 = GLB%connect(idum2+1+offSetDGElVect,idum1)
+               if(GLB%FT%isP1)then 
+                  idum3 = idum3 + offSetGlbDGGeoNode
+               elseif(GLB%FT%isP2)then 
+                  idum3 = idum3 + offSetGlbDGEdgeNode
+               endif
+            endif 
 
-            if(RestSharedNode(idum3)==0)then 
-              nbTotGlbDGShareNode = nbTotGlbDGShareNode + 1
-! ON COMPTE LES DIFFERENTS TYPES DE NOEUDS 
-              if(idum2<nbElVert)then
-                nbGlbDGGeoShareNode  = nbGlbDGGeoShareNode + 1 
-              endif
-              if(idum2>=nbElVert)then
-                nbGlbDGEdgeShareNode = nbGlbDGEdgeShareNode + 1
-              endif
-! ON INSERE DANS RestSharedNode.
-              RestSharedNode(idum3) = nbTotGlbDGShareNode
+            if(RestSharedDDL(idum3)==0)then 
+              nbTotGlbDGShareDDL = nbTotGlbDGShareDDL + 1
+! ON COMPTE LES DIFFERENTS TYPES DE DDLS 
+               if(.not. GLB%FT%isN1)then
+                  if(idum2<nbElVert)then
+                     nbGlbDGGeoShareNode  = nbGlbDGGeoShareNode + 1 
+                  endif
+                  if(idum2>=nbElVert .and. idum2<nbElVert+nbElEdge)then
+                     nbGlbDGEdgeShareNode = nbGlbDGEdgeShareNode + 1
+                  endif
+               else
+                  if(.not. GLB%FT%isP1)then 
+                     if(idum2<nbElEdge)then 
+                        nbGlbDGVectEdgeShareDDL = 
+     &                     nbGlbDGVectEdgeShareDDL + 1
+                     endif
+                  elseif(.not. GLB%FT%isP2)then 
+                     if(idum2<nbElVert)then
+                        nbGlbDGGeoShareNode  = nbGlbDGGeoShareNode + 1 
+                     endif
+                     if(idum2>=nbElVert.and.idum2<nbElVert+nbElEdge)then
+                        nbGlbDGVectEdgeShareDDL = 
+     &                          nbGlbDGVectEdgeShareDDL + 1
+                     endif
+
+                  else
+                     if(idum2<nbElVert)then
+                        nbGlbDGGeoShareNode  = nbGlbDGGeoShareNode + 1 
+                     endif
+                     if(idum2>=nbElVert.and.idum2<nbElVert+nbElEdge)then
+                        nbGlbDGEdgeShareNode = nbGlbDGEdgeShareNode + 1
+                     endif
+                     if(idum2>=nbElVert+nbElEdge)then 
+                        nbGlbDGVectEdgeShareDDL = 
+     &                     nbGlbDGVectEdgeShareDDL + 1
+                     endif 
+                  endif
+               endif 
+! ON INSERE DANS RestSharedDDL.
+              RestSharedDDL(idum3) = nbTotGlbDGShareDDL
 ! SI LE NOEUD APPARTIENT AU PROCESSEUR COURANT 
               if(MD%eMetisPart(idum1)==rank)then
-                nbLocDGShareNode = nbLocDGShareNode + 1 
+                nbLocDGShareDDL = nbLocDGShareDDL + 1 
               endif
             endif
           endif 
@@ -8379,109 +8848,174 @@
 
 ! ON RENUMEROTE 
 ! NOTE : ON S'ASSURE QUE LES NOEUDS DE LA RESTRICTION RESPECTE CET 
-!        ORDRE : [ TOUS LES GEO NODES ; TOUS LES EDGES NODES ]
+!        ORDRE : 
+!      [ TOUS LES GEO NODES ; TOUS LES EDGES NODES ; TOUS LES EDGES VECT ]
 !        AFIN DE S'ASSURER DE LA COMPATIBILITE AVEC LA TABLE DE FLUX ET 
-!        DE PERMETTRE UN MAPPING DE REFERENCE POUR P1 ET P2 EN UTILISANT
+!        DE PERMETTRE UN MAPPING DE REFERENCE POUR P1, P2 ET N1 EN UTILISANT
 !        LA CONCATENATION, IE LES COMPOSANTES DU VECTEUR EXPANSION DE 
-!        1 A nbGlbDGGeoShareNode CORRESPOND AU NOEUD DE P1 ET 1 A 
+!        1 A nbGlbDGGeoShareNode CORRESPOND AU NOEUD DE P1, 1 A 
 !        (nbGlbDGGeoShareNode + nbGlbDGEdgeShareNode) CORRESPOND AU 
-!        NOEUD DE P2
+!        NOEUD DE P2 ET (nbGlbDGGeoShareNode + nbGlbDGEdgeShareNode) A 
+!        (nbGlbDGGeoShareNode + nbGlbDGEdgeShareNode + nbGlbDGVectEdgeShareDDL)
+!        CORRESPOND AU DDL A N1 
       k = 0 
-      do i = 1, nbGlbNode
-        if(RestSharedNode(i)/=0)then
+      do i = 1, nbGlbDDL
+        if(RestSharedDDL(i)/=0)then
           k = k + 1
-          RestSharedNode(i) = k 
+          RestSharedDDL(i) = k 
         endif
       enddo  
 
 ! ALLOCATION DE LA TABLE D'EXPANSION DES NOEUDS DG PARTAGES.
 ! LA TABLE RELIE LES NOEUDS PARTAGES GLOBAL A CEUX LOCAL 
-      allocate(ExpSharedNode(nbTotGlbDGShareNode), stat=err)
+      allocate(ExpSharedDDL(nbTotGlbDGShareDDL), stat=err)
       if(err /= 0)then 
          err = MEMORY_ERR()
          call WriteErrMessage(err,  'BuildMeshDGVectSharedNode3')
          return
       endif
 ! INITIALISATION
-      call IZEROS(nbTotGlbDGShareNode, ExpSharedNode)
+      call IZEROS(nbTotGlbDGShareDDL, ExpSharedDDL)
       n = 0 
 
-      do i = 1, LOC%nbElement
+      do i = 1, LOC%nbElement                     
 ! ON CHERCHE L'ELEMENT GLOBAL CORRESPONDANT 
-        idum = MD%EPART(rank+1)-1+i 
-        e = MD%eperm(idum)
+         idum = MD%EPART(rank+1)-1+i 
+         e = MD%eperm(idum)
 ! ON VEUT LES FLUX 
-        idum = nbNodeEl*(e-1)+1
-        idum2 = nbNodeEl*(i-1)+1
-        if(GLB%FT%isP2)then
-          idum5 = idum - (e-1)*nbElEdge
-          idum6 = idum2 - (i-1)*nbElEdge
-        else
-          idum5 = idum
-          idum6 = idum2
-        endif
-        do j = 1, nbElVert
-          idum1 = idum + j - 1
-          idum3 = idum2 + j - 1
-          idum7 = idum5 + j - 1 
-          idum8 = idum6 + j - 1 
-          do k = 1, elNbFace 
-            if(GLB%FT%faceNumP(idum1,k)/=idum7)then
-              if(LOC%FT%faceNumP(idum3,k)==idum8)then
-! LE NOEUD N'APPARTIENT PAS A LA PARTITION. 
-! ON IDENTIFIE ALORS NEGATIVEMENT LE NOEUD CORRESPONDANT DE GLOBAL.
-! ON PEUT L'IDENTIFIER DANS LA TABLE PAR LE SIGNE NEGATIF.
-                idum4 = GLB%FT%FaceNumP(idum1,k)
-                LOC%FT%faceNumP(idum3,k) = -RestSharedNode(idum4) 
-              endif
-            endif
-          enddo
-! ON REMPLIT LA TABLE D'EXPANSION
-          idum4 = RestSharedNode(idum7)
-          if(idum4/=0)then
-            if(ExpSharedNode(idum4)==0)then
-              ExpSharedNode(idum4) = idum8
-              n = n + 1
+         idum = nbDDLEl*(e-1)+1
+         idum2 = nbDDLEl*(i-1)+1
+         if(GLB%FT%isP2)then
+            idum5 = idum - (e-1)*nbElEdge
+            idum6 = idum2 - (i-1)*nbElEdge
+         elseif(GLB%FT%isP1)then 
+            idum5 = idum
+            idum6 = idum2
+         endif
+         if(GLB%FT%isN1)then
+            if(GLB%FT%isP1 .or. GLB%FT%isP2)then
+               idum5 = idum5 - (e-1)*nbElEdge 
+               idum6 = idum6 - (i-1)*nbElEdge
+            else
+               idum5 = idum 
+               idum6 = idum2 
             endif 
-          endif
-        enddo
+         endif 
 
-        if(GLB%FT%isP2)then
-          idum5 = idum + nbElVert
-          idum6 = idum2 + nbElVert 
-          idum = (e-1)*nbElEdge + offSetGlbDGGeoNode + 1
-          idum2 = (i-1)*nbElEdge + offSetLocDGGeoNode + 1
-
-          do j = 1, nbElEdge
-            idum7 = idum5 + j - 1
-            idum8 = idum6 + j - 1 
-            idum1 = idum + j - 1
-            idum3 = idum2 + j - 1 
-            do k = 1, elNbFace 
-              if(GLB%FT%faceNumP(idum7,k)/=idum1)then
-                if(LOC%FT%faceNumP(idum8,k)==idum3)then
+         if(GLB%FT%isP1)then 
+            do j = 1, nbElVert
+               idum1 = idum + j - 1
+               idum3 = idum2 + j - 1
+               idum7 = idum5 + j - 1 
+               idum8 = idum6 + j - 1 
+               do k = 1, elNbFace 
+                  if(GLB%FT%faceNumP(idum1,k)/=idum7)then
+                     if(LOC%FT%faceNumP(idum3,k)==idum8)then
 ! LE NOEUD N'APPARTIENT PAS A LA PARTITION. 
 ! ON IDENTIFIE ALORS NEGATIVEMENT LE NOEUD CORRESPONDANT DE GLOBAL.
 ! ON PEUT L'IDENTIFIER DANS LA TABLE PAR LE SIGNE NEGATIF.
-                  idum4 = GLB%FT%FaceNumP(idum7,k)
-                  LOC%FT%faceNumP(idum8,k) = -RestSharedNode(idum4)
-                endif
-              endif
-            enddo
+                        idum4 = GLB%FT%FaceNumP(idum1,k)
+                        LOC%FT%faceNumP(idum3,k)=-RestSharedDDL(idum4) 
+                     endif
+                  endif
+               enddo
 ! ON REMPLIT LA TABLE D'EXPANSION
-            idum4 = RestSharedNode(idum1) 
-            if(idum4/=0)then
-              if(ExpSharedNode(idum4)==0)then
-                ExpSharedNode(idum4) = idum3
-                n = n + 1 
-              endif
-            endif
-          enddo
-        endif 
+               idum4 = RestSharedDDL(idum7)
+               if(idum4/=0)then
+                  if(ExpSharedDDL(idum4)==0)then
+                     ExpSharedDDL(idum4) = idum8
+                     n = n + 1
+                  endif 
+               endif
+            enddo
+         endif 
+         if(GLB%FT%isP2)then
+            idum5 = idum + nbElVert
+            idum6 = idum2 + nbElVert 
+            idum = (e-1)*nbElEdge + offSetGlbDGGeoNode + 1
+            idum2 = (i-1)*nbElEdge + offSetLocDGGeoNode + 1
+
+            do j = 1, nbElEdge
+               idum7 = idum5 + j - 1
+               idum8 = idum6 + j - 1 
+               idum1 = idum + j - 1
+               idum3 = idum2 + j - 1 
+               do k = 1, elNbFace 
+                  if(GLB%FT%faceNumP(idum7,k)/=idum1)then
+                     if(LOC%FT%faceNumP(idum8,k)==idum3)then
+! LE NOEUD N'APPARTIENT PAS A LA PARTITION. 
+! ON IDENTIFIE ALORS NEGATIVEMENT LE NOEUD CORRESPONDANT DE GLOBAL.
+! ON PEUT L'IDENTIFIER DANS LA TABLE PAR LE SIGNE NEGATIF.
+                        idum4 = GLB%FT%FaceNumP(idum7,k)
+                        LOC%FT%faceNumP(idum8,k)=-RestSharedDDL(idum4)
+                     endif
+                  endif
+               enddo
+! ON REMPLIT LA TABLE D'EXPANSION
+               idum4 = RestSharedDDL(idum1) 
+               if(idum4/=0)then
+                  if(ExpSharedDDL(idum4)==0)then
+                     ExpSharedDDL(idum4) = idum3
+                     n = n + 1 
+                  endif
+               endif
+            enddo
+         endif 
+
+         if(GLB%FT%isN1)then
+! ATTENTION : POUR LES DDLS VECTORIAUX, LA TABLE DE FLUX POUR LES 
+! VECTORIAUX FaceNumV EST DIFFERENTE DE CELLE DES NODAUX FaceNumP.
+! ELLE EST CONSTRUITE A PARTIR DU MEME PRINCIPE, MAIS LA NUMEROTATION 
+! EST INDEPENDANTE : IL FAUT EN TENIR COMPTE. 
+!             if(GLB%FT%isP1 .or. GLB%FT%isP2)then     
+!！ LES OFFSETS NE SONT PAS BONS : ATTENTION, ON CONSIDERE QUE LA TABLE DE FLUX VECT RECOMMENCE A NUMEROTER A PARTIR DE 1...
+               idum  = (e-1)*nbElEdge + 1!+ offSetGlbDGEdgeNode + 1
+               idum2 = (i-1)*nbElEdge + 1!+ offSetLocDGEdgeNode + 1
+               idum5 = idum
+               idum6 = idum2
+!             endif
+
+            do j = 1, nbElEdge
+               idum7 = idum5 + j - 1
+               idum8 = idum6 + j - 1 
+               idum1 = idum + j - 1
+               idum3 = idum2 + j - 1 
+               do k = 1, elNbFace 
+                  if(GLB%FT%faceNumV(idum7,k)/=idum1)then
+                     if(LOC%FT%FaceNumV(idum8,k)==idum3)then
+! LE DDL N'APPARTIENT PAS A LA PARTITION. 
+! ON IDENTIFIE ALORS NEGATIVEMENT LE DDL CORRESPONDANT DE GLOBAL.
+! ON PEUT L'IDENTIFIER DANS LA TABLE PAR LE SIGNE NEGATIF.
+                        idum4 = GLB%FT%FaceNumV(idum7,k)
+                        if(Glb%FT%isP1)then 
+                           idum4 = idum4 + offSetGlbDGGeoNode
+                        elseif(GLB%FT%isP2)then 
+                           idum4 = idum4 + offSetGlbDGEdgeNode 
+                        endif 
+                        LOC%FT%faceNumV(idum8,k)=-RestSharedDDL(idum4)
+                     endif
+                  endif
+               enddo
+! ON REMPLIT LA TABLE D'EXPANSION
+               if(Glb%FT%isP1)then 
+                  idum1 = idum1 + offSetGlbDGGeoNode
+               elseif(GLB%FT%isP2)then 
+                  idum1 = idum1 + offSetGlbDGEdgeNode 
+               endif 
+               idum4 = RestSharedDDL(idum1) 
+               if(idum4/=0)then
+                  if(ExpSharedDDL(idum4)==0)then
+                     ExpSharedDDL(idum4) = idum3
+                     n = n + 1 
+                  endif
+               endif
+            enddo
+         endif 
+
       enddo
 
 ! VERIFICATION 
-      if(n/=nbLocDGShareNode)then 
+      if(n/=nbLocDGShareDDL)then 
          err = INVALID_ARG_ERR()
          call WriteErrMessage(err,  'BuildMeshDGVectSharedNode4')
          return        
@@ -8502,6 +9036,8 @@
           elseif(trim(var)=='P2LAGRDG')then
             nbGlbDGDDLShare = nbGlbDGDDLShare + nbGlbDGGeoShareNode +
      &                        nbGlbDGEdgeShareNode
+          elseif(trim(var)=='NEDELECI0DG')then
+            nbGlbDGDDLShare = nbGlbDGDDLShare + nbGlbDGVectEdgeShareDDL
           endif
         endif
       enddo
@@ -8510,14 +9046,15 @@
       MD%NB_TOT_DDL_DG_SHARE = nbGlbDGDDLShare 
       MD%NB_DDL_P1_DG_SHARE = nbGlbDGGeoShareNode
       MD%NB_DDL_P2_DG_SHARE = nbGlbDGGeoShareNode + nbGlbDGEdgeShareNode
-      MD%SIZE_EXPAND_DG = nbTotGlbDGShareNode
-      MD%EXPAND_DG => ExpSharedNode
+      MD%NB_DDL_N1_DG_SHARE = nbGlbDGVectEdgeShareDDL
+      MD%SIZE_EXPAND_DG = nbTotGlbDGShareDDL
+      MD%EXPAND_DG => ExpSharedDDL
       MD%OFF_SET_VAR_DG => offSetVarDG
 
 ! DEALLOCATION
-      if(associated(RestSharedNode)) deallocate(RestSharedNode)
-      nullify(RestSharedNode)
-      nullify(ExpSharedNode)
+      if(associated(RestSharedDDL)) deallocate(RestSharedDDL)
+      nullify(RestSharedDDL)
+      nullify(ExpSharedDDL)
       nullify(offSetVarDG)
 
       err = OK()
@@ -8528,7 +9065,7 @@
 !======================================================================! 
       subroutine getMeshFluxTable
      &           (
-     &            MD, var, e, nbElFace, nbPhi, indNodFace, err
+     &            MD, var, e, nbElFace, nbPhi, indNodFace, isVect, err
      &           ) 
       implicit none 
 ! ARGUMENT(S)
@@ -8538,12 +9075,14 @@
       integer, intent(in)                           :: nbElFace
       integer, intent(in)                           :: nbPhi
       integer, dimension(:,:), intent(inout)        :: indNodFace
+      logical, intent(in)                           :: isVect 
       integer, intent(out)                          :: err
 
 ! VARIABLE(S)
       integer, dimension(128,128)               :: W       
       integer                                   :: ID
       integer                                   :: nbPhiMax
+      integer                                   :: nbPsiMax
       integer                                   :: i
       integer                                   :: j
       integer                                   :: idum 
@@ -8561,35 +9100,54 @@
       ID = getVarID(var,err)
 
 ! ATTENTION : CALCUL DU SAUT DANS LA TABLE DES FLUX. ON GERE SEULEMENT 
-!             P1 ET P2
+!             P1 ET P2. POUR LES VECTORIAUX, SEULEMENT NEDELEC.
 
-      nbPhiMax = 4
-      if(MD%LOC%FT%isP2) nbPhiMax = 10 
+      if(isVect)then 
+         nbPsiMax = 6 
 
-      if(err/=0)then
-          err = MEMORY_ERR()
-          call WriteErrMessage(err,'getMeshFluxTable')
-          return
-      endif
+         do i = 1, nbElFace
+               call IZEROS(nbPhi,W(1:nbPhi,i))
 
-      do i = 1, nbElFace
-        call IZEROS(nbPhi,W(1:nbPhi,i))
+   !     PASSAGE DES NOEUDS ASSOCIES AUX FACES LOCALEMENT
+               W(1:nbPhi,i) = MD%LOC%FT%faceNumV
+     &                    (nbPsiMax*(e-1)+1:(nbPsiMax*(e-1)+nbPhi),i)  
+
+!     PASSAGE DES NOEUDS ASSOCIES DANS SOL OU L'INDICE DANS LE VECTEUR 
+!     DDL 
+            do j = 1, nbPhi
+               if(W(j,i)<0)then 
+                  idum = abs(W(j,i)) + MD%OFF_SET_VAR_DG(ID) - 1 
+                  indNodFace(j,i) = -idum
+               else
+                  indNodFace(j,i) = MD%LOC%Var(ID)%numbr(W(j,i))
+               endif
+            enddo
+         enddo
+
+      else 
+
+         nbPhiMax = 4
+         if(MD%LOC%FT%isP2) nbPhiMax = 10 
+
+         do i = 1, nbElFace
+            call IZEROS(nbPhi,W(1:nbPhi,i))
 
 !     PASSAGE DES NOEUDS ASSOCIES AUX FACES LOCALEMENT
-        W(1:nbPhi,i) = MD%LOC%FT%faceNumP
+            W(1:nbPhi,i) = MD%LOC%FT%faceNumP
      &                    (nbPhiMax*(e-1)+1:(nbPhiMax*(e-1)+nbPhi),i) 
 
 !     PASSAGE DES NOEUDS ASSOCIES DANS SOL OU L'INDICE DANS LE VECTEUR 
 !     DDL 
-        do j = 1, nbPhi
-          if(W(j,i)<0)then 
-            idum = abs(W(j,i)) + MD%OFF_SET_VAR_DG(ID) - 1 
-            indNodFace(j,i) = -idum
-          else
-            indNodFace(j,i) = MD%LOC%Var(ID)%numbr(W(j,i))
-          endif
-        enddo
-      enddo
+            do j = 1, nbPhi
+               if(W(j,i)<0)then 
+                  idum = abs(W(j,i)) + MD%OFF_SET_VAR_DG(ID) - 1 
+                  indNodFace(j,i) = -idum
+               else
+                  indNodFace(j,i) = MD%LOC%Var(ID)%numbr(W(j,i))
+               endif
+            enddo
+         enddo
+      endif 
 
       err = OK()
       return
@@ -8617,11 +9175,12 @@
       integer                                      :: idum1 
       integer                                      :: ID 
       integer, dimension(:), pointer               :: varNumbr => NULL()
-      character(len=8)                             :: var 
+      character(len=16)                            :: var 
+      integer                                      :: LINDEX
 
 ! INITIALISATION 
       call DZEROS(MD%NB_TOT_DDL_DG_SHARE, DSEND_BUF)
-
+      LINDEX = max(MD%NB_DDL_P1_DG_SHARE,MD%NB_DDL_P2_DG_SHARE)
 ! ON REMPLIT LE BUFFER
       do n = 1, MD%LOC%nbVar 
         var = MD%LOC%VarName(n)
@@ -8648,6 +9207,17 @@
               endif
             enddo
           endif
+          if(var=='NEDELECI0DG')then
+            do i = LINDEX+1, LINDEX + MD%NB_DDL_N1_DG_SHARE ! PAS SUR A REVOIR ON EST RENDU ICI
+              idum = MD%EXPAND_DG(i)
+              if(idum/=0)then
+                idum = varNumbr(idum)
+                idum1 = i + MD%OFF_SET_VAR_DG(ID) - 1
+                DSEND_BUF(idum1) = SOL(idum)
+              endif
+            enddo
+          endif
+
         endif
       enddo 
 

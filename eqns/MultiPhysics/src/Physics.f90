@@ -1148,7 +1148,10 @@
 !======================================================================!
 !                                                                      !
 !======================================================================!
-      subroutine Resistivity(PD, n, Fluid, Domain, CurlHk, rhok, err)
+      subroutine Resistivity
+     &           (
+     &            PD, n, Fluid, Domain, CurlHk, rhok, Tk, Hk, muk, err
+     &           )
       implicit none 
 ! ARGUMENTS
       type(PhysicsData), intent(inout)                :: PD
@@ -1157,6 +1160,9 @@
       integer, intent(in)                             :: n
       double precision, dimension(:,:), intent(in)    :: CurlHk
       double precision, dimension(:), intent(out)     :: rhok
+      double precision, dimension(:), intent(in)      :: Tk 
+      double precision, dimension(:,:), intent(in)    :: Hk 
+      double precision, dimension(:), intent(in)      :: muk 
       integer, intent(out)                            :: err
 
 ! VARIABLE(S)
@@ -1166,6 +1172,11 @@
       double precision                          :: r
       double precision                          :: rhoMin
       double precision                          :: rhoMax
+      double precision                          :: Tc
+      double precision                          :: T0 
+      double precision                          :: r0
+      double precision                          :: r1
+      double precision                          :: B0  
       character(len=CST_BUFFLEN)                :: from
       
 ! INITIALISATION
@@ -1214,6 +1225,38 @@
          call PowerLawRes
      &   (
      &   n, E0, Jc, r, rhoMin, rhoMax, CurlHk, rhok, err
+     &   )
+
+      case('POWER_LAW_E_J_T')
+         E0     = PD%EM_RHO(Fluid,Domain)%PQParam(1)
+         Jc     = PD%EM_RHO(Fluid,Domain)%PQParam(2)
+         r      = PD%EM_RHO(Fluid,Domain)%PQParam(3)
+         rhoMin = PD%EM_RHO(Fluid,Domain)%PQParam(4)
+         rhoMax = PD%EM_RHO(Fluid,Domain)%PQParam(5) 
+         Tc     = PD%EM_RHO(Fluid,Domain)%PQParam(6)
+         T0     = PD%EM_RHO(Fluid,Domain)%PQParam(7) 
+         
+         call PowerLawResEJT
+     &   (
+     &   n, E0, Jc, r, rhoMin, rhoMax, CurlHk, rhok, Tk, Tc, T0,
+     &   err
+     &   )
+
+      case('POWER_LAW_E_J_B_T')
+         E0     = PD%EM_RHO(Fluid,Domain)%PQParam(1)
+         Jc     = PD%EM_RHO(Fluid,Domain)%PQParam(2)
+         r0     = PD%EM_RHO(Fluid,Domain)%PQParam(3)
+         rhoMin = PD%EM_RHO(Fluid,Domain)%PQParam(4)
+         rhoMax = PD%EM_RHO(Fluid,Domain)%PQParam(5) 
+         Tc     = PD%EM_RHO(Fluid,Domain)%PQParam(6)
+         T0     = PD%EM_RHO(Fluid,Domain)%PQParam(7) 
+         r1     = PD%EM_RHO(Fluid,Domain)%PQParam(8)
+         B0     = PD%EM_RHO(Fluid,Domain)%PQParam(9) 
+         
+         call PowerLawResEJBT
+     &   (
+     &   n, E0, Jc, r0, rhoMin, rhoMax, CurlHk, rhok, Tk, Tc, T0,
+     &   B0, r1, Hk, muk, err
      &   )
 
       case default
@@ -1347,6 +1390,108 @@
       err = OK()
       return
       end subroutine PowerLawRes
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine PowerLawResEJT
+     &   (
+     &   n, E0, Jc, r, rhoMIn, rhoMax, CurlHk, rhok, Tk, Tc, T0, err
+     &   )
+      implicit none 
+! ARGUMENTS
+      integer, intent(in)                             :: n
+      double precision, intent(in)                    :: E0
+      double precision, intent(in)                    :: Jc
+      double precision, intent(in)                    :: r
+      double precision, intent(in)                    :: rhoMin
+      double precision, intent(in)                    :: rhoMax
+      double precision, dimension(:,:), intent(in)    :: CurlHk
+      double precision, dimension(:), intent(out)     :: rhok
+      double precision, dimension(:), intent(in)      :: Tk 
+      double precision, intent(in)                    :: Tc 
+      double precision, intent(in)                    :: T0 
+      integer, intent(out)                            :: err
+      
+
+! VARIABLE(S)
+      integer                                   :: k
+      double precision                          :: rho
+      double precision                          :: CurlHNorm
+      double precision                          :: nT 
+      double precision                          :: JcT 
+
+! CALCUL DE LA VISCOSITE SELON LA LOI DE PUISSANCE
+      do k = 1, n
+         CurlHNorm = NORM2(CurlHk(1:3,k))
+         nT        = r*T0/Tk(k)
+         JcT       = abs(Jc)*(1.0d0-Tk(k)/Tc)/(1.0d0-T0/Tc)
+         rho       = (CurlHNorm)**(nT-1.0d0)
+         rho       = E0*rho/(JcT**nT)         
+         if(rho < rhoMin) rho = rhoMin
+         if(rho > rhoMax) rho = rhoMax
+              
+         rhok(k) = rho
+      enddo 
+      
+
+      err = OK()
+      return
+      end subroutine PowerLawResEJT
+!======================================================================!
+!                                                                      !
+!======================================================================!
+      subroutine PowerLawResEJBT
+     &   (
+     &   n, E0, Jc, r0, rhoMIn, rhoMax, CurlHk, rhok, Tk, Tc, T0, r1, 
+     &   B0, Hk, muk, err
+     &   )
+      implicit none 
+! ARGUMENTS
+      integer, intent(in)                             :: n
+      double precision, intent(in)                    :: E0
+      double precision, intent(in)                    :: Jc
+      double precision, intent(in)                    :: r0
+      double precision, intent(in)                    :: rhoMin
+      double precision, intent(in)                    :: rhoMax
+      double precision, dimension(:,:), intent(in)    :: CurlHk
+      double precision, dimension(:), intent(out)     :: rhok
+      double precision, dimension(:), intent(in)      :: Tk 
+      double precision, intent(in)                    :: Tc 
+      double precision, intent(in)                    :: T0
+      double precision, intent(in)                    :: r1 
+      double precision, intent(in)                    :: B0 
+      double precision, dimension(:,:), intent(in)    :: Hk 
+      double precision, dimension(:), intent(in)      :: muk     
+      integer, intent(out)                            :: err
+      
+
+! VARIABLE(S)
+      integer                                   :: k
+      double precision                          :: rho
+      double precision                          :: CurlHNorm
+      double precision                          :: nBT 
+      double precision                          :: JcBT 
+      double precision                          :: BNorm 
+
+! CALCUL DE LA VISCOSITE SELON LA LOI DE PUISSANCE
+      do k = 1, n
+         BNorm     = NORM2(Hk(1:3,k)*muk(k))
+         CurlHNorm = NORM2(CurlHk(1:3,k))
+         nBT       = (r1+(r0-r1)/(1.0d0+BNorm/B0))*T0/Tk(k)
+         JcBT      = abs(Jc)*(1.0d0-Tk(k)/Tc)/
+     &                       ((1.0d0-T0/Tc)*1.0d0+Bnorm/B0)
+         rho       = (CurlHNorm)**(nBT-1.0d0)
+         rho       = E0*rho/(JcBT**nBT)         
+         if(rho < rhoMin) rho = rhoMin
+         if(rho > rhoMax) rho = rhoMax
+              
+         rhok(k) = rho
+      enddo 
+      
+
+      err = OK()
+      return
+      end subroutine PowerLawResEJBT
 !======================================================================!
 !                                                                      !
 !======================================================================!

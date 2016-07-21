@@ -324,7 +324,6 @@
       read(IOS_DATA, *) Adim(42)
       read(IOS_DATA, *) Adim(43)
       read(IOS_DATA, *) Adim(44)
-      read(IOS_DATA, *) Adim(45)
       read(IOS_DATA, *) EMDGElType
       
       close(IOS_DATA)

@@ -565,6 +565,10 @@
       ldum = (Maxwell .and. .not. EMDG)
       if(Stokes .or. Heat .or. TRSUPG .or. Darcy .or. ldum ) 
      &                   NLS%Galerkin = .true.
+      if(.not. NLS%Galerkin)then          
+         NLS%SolTol = NLS%DGSOLTol
+         NLS%resTol = NLS%DGResTol
+      endif
       NLS%nbElement = getMeshNbElement(NLS%MD, err)
       idum = getMeshNbDdlDGShare(NLS%MD, err)
       if(err==0) allocate(NLS%DGElCheck(NLS%nbElement), stat=err)
@@ -853,14 +857,12 @@
      &   '|___________________________________________________________|'
       endif
      
-     
 ! INITIALISATION
 !       write(IOS_STDOUT,'(a)') 
 !      &   "  -Solution initiale"
       call NLSSolutionInitialize(NLS,err)
 
       if(NLS%Galerkin)then 
-
 ! REDUCTION DE LA LARGEUR DE BANDE
         if(NLS%reordering)then              
 !          write(IOS_STDOUT,'(a)') 
@@ -1263,7 +1265,7 @@
 !======================================================================!
 !                          BOUCLE DE PICARD                            !
 !======================================================================!
-        if(NLS%maxPicard > 0 .and. NLS%Galerkin) then
+        if(NLS%Galerkin) then !NLS%maxPicard > 0 .and. 
           SOC = GOON 
           iterNb = 0
           if(rank==0)then 
@@ -2103,7 +2105,7 @@
      &  )
 1001  format(2x,'GD',1x,i0,t8,e12.4,1x,e12.4,4x,e12.4,1x,e12.4)     
       
-      message = .false. 
+      message = .true. 
 
 ! ACQUISITION DU RANG DU PROCESSUS ET DU NOMBRE DE PROCESSEUR 
       call MPI_Comm_Rank(MPI_COMM_WORLD, rank, err)
@@ -2174,7 +2176,7 @@
      &            SOLCj, RENUM, ResNRMP, dSOLNRMP, SOLNRMP, dSOLNRMINF, 
      &            P, NLS%DGShareDDL, err
      &           ) 
-     
+
 ! REMPLISSAGE DE LA RENUMEROTATION
             do i = 1, 4
                if(RENUM(i) /= 0)then
@@ -2197,6 +2199,7 @@
           call DZEROS(idum, NLS%DSEND_BUF) 
           ResNRMP = ResNRMP**P 
           NLS%DSEND_BUF(rank+1) = ResNRMP 
+
           call MPI_ALLREDUCE
      &         (
      &          NLS%DSEND_BUF, NLS%DRECV_BUF, idum, MPI_DOUBLE,  
