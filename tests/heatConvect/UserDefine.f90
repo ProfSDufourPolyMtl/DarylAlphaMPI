@@ -34,11 +34,11 @@
 ! CORPS DE LA FONCTION
 
 ! ENTREE
-      if(tag == 6  .or. tag == 28 .or. tag == 15 .or.
-     &   tag == 23 .or. tag == 19 .or. tag == 27)then
+      if(tag == 1  .or. tag == 2 .or. tag == 3 .or.
+     &   tag == 4 .or. tag == 5 .or. tag == 6)then
          select case(var)
          case('T')
-            ND   = 0.0d0
+            ND   = sin(CST_PI*x(1))*sin(CST_PI*x(2))*sin(CST_PI*x(3))
             flag = 1
          end select
       endif 
@@ -332,9 +332,11 @@
 
 ! RETOURNER LA FORCE EVALUEE AU N POINTS x ET AU TEMPS t
       do i = 1, N
-         ExtForce(i) = (cos(x(1,i)*CST_PI) + 
-     &                  3.0d0*CST_PI*sin(x(1,i)*CST_PI))*CST_PI*
-     &                  sin(x(2,i)*CST_PI)*
+         ExtForce(i) = CST_PI*cos(x(1,i)*CST_PI)*sin(CST_PI*x(2,i))
+     &   *sin(CST_PI*x(3,i)) + CST_PI*sin(x(1,i)*CST_PI)*
+     &   cos(CST_PI*x(2,i))*sin(CST_PI*x(3,i)) + CST_PI*
+     &   sin(x(1,i)*CST_PI)*sin(CST_PI*x(2,i))*cos(CST_PI*x(3,i)) + 
+     &   3.0d0*CST_PI*CST_PI*sin(x(1,i)*CST_PI)*sin(x(2,i)*CST_PI)*
      &                  sin(x(3,i)*CST_PI)
       enddo
 
@@ -557,11 +559,11 @@
          enddo
       case('U2')
          do i = 1, N
-            UDV(i)   = 0.0d0
+            UDV(i)   = 1.0d0
          enddo
       case('U3')
          do i = 1, N
-            UDV(i)   = 0.0d0
+            UDV(i)   = 1.0d0
          enddo
       end select
 

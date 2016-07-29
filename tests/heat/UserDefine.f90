@@ -34,11 +34,12 @@
 ! CORPS DE LA FONCTION
 
 ! ENTREE
-      if(tag == 6  .or. tag == 28 .or. tag == 15 .or.
-     &   tag == 23 .or. tag == 19 .or. tag == 27)then
+      if(tag == 1  .or. tag == 2 .or. tag == 3 .or.
+     &   tag == 4 .or. tag == 5 .or. tag == 6)then
          select case(var)
          case('T')
-            ND   = 0.0d0
+            ND   = sin(CST_PI*x(1))*
+     &             sin(CST_PI*x(2))*sin(CST_PI*x(3))
             flag = 1
          end select
       endif 

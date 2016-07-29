@@ -1441,7 +1441,7 @@ int ReadVariableFile(sol *solution, char const *VariableFile)
       fclose(fin);
       return EXIT_FAILURE;
    }  
-   
+
    if(solution->NbVariable <= 0)
    {
       fclose(fin);

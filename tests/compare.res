@@ -24,19 +24,17 @@ La distance entre les iter_01 est 1.74036546188e-10.
 
 Problem test : heat
 La distance entre les iter_00 est 0.0.
-La distance entre les iter_01 est 2.11186660973e-06.
+La distance entre les iter_01 est 0.0.
 
 Problem test : heatUnstdDiff
 La distance entre les iter_0 est 0.0.
-La distance entre les iter_1 est 9.50011505609e-07.
-La distance entre les iter_2 est 5.89668725046e-07.
-La distance entre les iter_3 est 9.56731606973e-07.
-La distance entre les iter_4 est 9.44473787724e-07.
-La distance entre les iter_5 est 7.21479554662e-07.
+La distance entre les iter_1 est 0.0.
+La distance entre les iter_2 est 0.0.
+La distance entre les iter_3 est 0.0.
 
 Problem test : heatConvect
 La distance entre les iter_0 est 0.0.
-La distance entre les iter_1 est 9.76584901253e-05.
+La distance entre les iter_1 est 0.0.
 
 Problem test : hyperConvect
 La distance entre les iter_00 est 0.0.

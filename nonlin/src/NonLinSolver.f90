@@ -2038,8 +2038,8 @@
       message = ''
 
 !     DEBUG
-      call computeError(NLS%MP, NLS%DSEND_BUF, NLS%DRECV_BUF, 
-     &               NLS%SOL(1)%DP, err)
+!       call computeError(NLS%MP, NLS%DSEND_BUF, NLS%DRECV_BUF, 
+!      &               NLS%SOL(1)%DP, err)
 
       call WriteSolution
      &   (
@@ -2158,6 +2158,8 @@
      &         NLS%MD, NLS%DSEND_BUF, NLS%DRECV_BUF, NLS%DGShareDDL, 
      &         SOL, err
      &        )
+
+         call DG_INIT_COMPUTE_AC_LOSSES(NLS%MP, err)
 
          do k = 1, nbElement
 

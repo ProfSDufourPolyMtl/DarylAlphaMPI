@@ -4309,6 +4309,40 @@
       endif
 
 !----------------------------------------------------------------------!
+!                       LE CHAMP MAGNETIQUE (NODAL)
+      if(getVarDOF(SD%ED, 'H1', err) > 0)then  
+         
+! LES COEFFICIENTS 
+! LES COEFFICIENTS 
+        i = 1
+        j = EM%nbPhiH
+        call getElVarCoef(SD%ED,'H1',SD%elNumbr,SOL,EM%H(i:j),err)
+         
+        i = EM%nbPhiH + 1
+        j = 2*EM%nbPhiH
+        call getElVarCoef(SD%ED,'H2',SD%elNumbr,SOL,EM%H(i:j),err)
+          
+        i = 2*EM%nbPhiH + 1
+        j = 3*EM%nbPhiH
+        call getElVarCoef(SD%ED,'H3',SD%elNumbr,SOL,EM%H(i:j),err) 
+
+! TRANSFORMATION DES INTERPOLANTS
+        call evalBkNIGrad(EM%HNI, SD%Bk, err)
+        call getNI(EM%HNI, EM%PhiH, err)
+        call getBkNIGrad(EM%HNI, EM%BkGradPhiH, err)
+        
+! INTERPOLATION DE B ET E EN TOUT POINT DE GAUSS
+        call VectInterpNI(EM%HNI, EM%H, EM%Hk, err)
+
+! INTERPOLATION DE GradB ET GradE EN TOUT POINT DE GAUSS
+        call VectInterpBkNIGrad(EM%HNI, EM%H, EM%GradHk,err)
+
+! INTERPOLATION DE CurlB EN TOUT POINT DE GAUSS 
+        call VectInterpBkNICurl(EM%HNI, EM%H, EM%CurlHk,err)
+
+      endif
+
+!----------------------------------------------------------------------!
 !                           VISCOELASTICTE
       if(getVarDOF(SD%ED, 'T11', err) > 0)then  
         
@@ -7037,6 +7071,14 @@ CONTRAITES DE COURRANTS
      &   )
          write(IOS_VOL, '(E23.16,1x,3E23.16)') time, vols
          close(IOS_VOL)
+
+         open
+     &   (
+     &   unit=IOS_ACL,file=trim(IOS_ACLFILE),action='write',
+     &   position='append'
+     &   )
+         write(IOS_ACL, '(E23.16,1x,3E23.16)') time, ACLOSS
+         close(IOS_ACL)
       endif
       
       call delNI(PsiNI,err)
@@ -9626,6 +9668,16 @@ CONTRAITES DE COURRANTS
           enddo 
         endif    
 
+! CALCUL DE LA PERTE AC
+        do k = 1, SD%nbQuad3D  
+          do i = 1, 3
+            SD%ACLOSS = SD%ACLOSS
+     &                  + EM%rhok(k,1)*EM%CurlHk(i,k)
+     &                  * EM%CurlHk(i,k)*SD%weight3D(k)
+     &                  * SD%absJac3D
+          enddo
+        enddo
+
 ! ASSEMBLAGE 
 !   INITIALISATION 
         idum = 3*(EM%nbPhiH + EM%nbPhiE)
@@ -9796,6 +9848,12 @@ CONTRAITES DE COURRANTS
          call getBkVI(EM%HVI, EM%BkPsiH, err)
          call getBkVIGrad(EM%HVI, EM%BkGradPsiH, err)
          call getBkVICurl(EM%HVI, EM%BkCurlPsiH, err)
+
+! INTERPOLATION DE E EN TOUT POINT DE Quad
+         call InterpBkVI(EM%HVI, EM%H, EM%Hk, err)
+
+! INTERPOLATION DE CURLH EN TOUT POINT DE Quad
+         call InterpBkVICurl(EM%HVI,EM%H,EM%CurlHk,err)
          
 ! LES COEFFICIENTS 
          call getElVarCoef(SD%ED,'E',SD%elNumbr,SOL,EM%E,err)
@@ -9809,6 +9867,8 @@ CONTRAITES DE COURRANTS
          call getBkVIGrad(EM%EVI, EM%BkGradPsiE, err)
          call getBkVICurl(EM%EVI, EM%BkCurlPsiE, err)
 
+! INTERPOLATION DE E EN TOUT POINT DE Quad
+         call InterpBkVI(EM%EVI, EM%E, EM%Ek, err)
 
 ! CAS TRANSITOIRE
         if(SD%Unsteady)then
@@ -10086,6 +10146,22 @@ CONTRAITES DE COURRANTS
      &            EM%ExtForcek(1:3,:), EM%nbPsiH, EM%BkPsiH, err
      &           )
         endif    
+
+! CALCUL DE LA PERTE AC
+
+        call VectInterpNI(EM%ENI, EM%E, EM%Ek, err)
+        do k = 1, SD%nbQuad3D  
+          do i = 1, 3
+!             SD%ACLOSS = SD%ACLOSS
+!      &                  + EM%Ek(i,k)
+!      &                  * EM%CurlHk(i,k)*SD%weight3D(k)
+!      &                  * SD%absJac3D
+            SD%ACLOSS = SD%ACLOSS
+     &                  + EM%rhok(k,1)*EM%CurlHk(i,k)
+     &                  * EM%CurlHk(i,k)*SD%weight3D(k)
+     &                  * SD%absJac3D
+          enddo
+        enddo
 
 ! ASSEMBLAGE 
 !   INITIALISATION 
@@ -10394,6 +10470,20 @@ CONTRAITES DE COURRANTS
 !======================================================================!
 !                                                                      !
 !======================================================================!
+      subroutine DG_INIT_COMPUTE_AC_LOSSES(MP, err)
+      implicit none 
+! ARGUMENT(S)
+      type(MultiPhysicsData) , intent(inout)          :: MP
+      integer, intent(inout)                          :: err 
+
+      if(MP%EM%isDG) MP%SD%ACLOSS = 0.0d0
+
+      err = OK()
+      return
+      end subroutine DG_INIT_COMPUTE_AC_LOSSES
+!======================================================================!
+!                                                                      !
+!======================================================================! 
       subroutine computeError(MP, DSEND_BUF, DRECV_BUF, SOL, err)
   ! ARGUMENTS
       type(MultiPhysicsData) , intent(inout)          :: MP
@@ -10467,7 +10557,7 @@ CONTRAITES DE COURRANTS
       elNbEdge   = getElNbEdge(MP%SD%ED, err)
       normU   = .true.
       normH1U = .true.
-      normH1T = .false.
+      normH1T = .true.
 ! ACQUISITION DU RANG DU PROCESSUS ET DU NOMBRE DE PROCESSEUR 
       call MPI_Comm_Rank(MPI_COMM_WORLD, rank, err)
       call MPI_COMM_SIZE(MPI_COMM_WORLD, nbProc, err)
@@ -10657,7 +10747,7 @@ CONTRAITES DE COURRANTS
           enddo
         endif
   ! POUR LA TEMPERATURE 
-
+        time = 1.0d0
         if(getVarDOF(MP%SD%ED,'T',err)>0)then
           MP%HT%nbPhiT = getNbNI(MP%HT%TNI)
   ! LES COEFFICIENTS 
@@ -10673,19 +10763,23 @@ CONTRAITES DE COURRANTS
           call InterpBkNIGrad(MP%HT%TNI, MP%HT%T, MP%HT%GradTk, err)
 
           do k = 1, MP%SD%nbQuad3D
-            TSOL = sin(MP%SD%Quad3DK(1,k)*CST_PI)* 
-     &             sin(MP%SD%Quad3DK(2,k)*CST_PI)*
-     &             sin(MP%SD%Quad3DK(3,k)*CST_PI)
+            TSOL = sin(MP%SD%Quad3DK(1,k))* 
+     &             sin(MP%SD%Quad3DK(2,k))*
+     &             sin(MP%SD%Quad3DK(3,k))*
+     &                    sin(CST_PI*time)
 
-            GradTSOL(1) = CST_PI*cos(MP%SD%Quad3DK(1,k)*CST_PI)* 
-     &                    sin(MP%SD%Quad3DK(2,k)*CST_PI)*
-     &                    sin(MP%SD%Quad3DK(3,k)*CST_PI)
-            GradTSOL(2) = sin(MP%SD%Quad3DK(1,k)*CST_PI)* 
-     &                    CST_PI*cos(MP%SD%Quad3DK(2,k)*CST_PI)*
-     &                    sin(MP%SD%Quad3DK(3,k)*CST_PI)
-            GradTSOL(3) = sin(MP%SD%Quad3DK(1,k)*CST_PI)* 
-     &                    sin(MP%SD%Quad3DK(2,k)*CST_PI)*
-     &                    CST_PI*cos(MP%SD%Quad3DK(3,k)*CST_PI)
+            GradTSOL(1) = cos(MP%SD%Quad3DK(1,k))* 
+     &                    sin(MP%SD%Quad3DK(2,k))*
+     &                    sin(MP%SD%Quad3DK(3,k))*
+     &                    sin(CST_PI*time)
+            GradTSOL(2) = sin(MP%SD%Quad3DK(1,k))* 
+     &                    cos(MP%SD%Quad3DK(2,k))*
+     &                    sin(MP%SD%Quad3DK(3,k))*
+     &                    sin(CST_PI*time)
+            GradTSOL(3) = sin(MP%SD%Quad3DK(1,k))* 
+     &                    sin(MP%SD%Quad3DK(2,k))*
+     &                    cos(MP%SD%Quad3DK(3,k))*
+     &                    sin(CST_PI*time)
 
             normErrT = normErrT + 
      &              (MP%HT%Tk(k)-TSOL)**2.0d0*
@@ -11613,6 +11707,21 @@ CONTRAITES DE COURRANTS
         normErrE(1) = sqrt(normErrE(1))
       endif
 
+! TEMPERATURE
+      idum = nbProc+1
+      call DZEROS(idum, DSEND_BUF) 
+      DSEND_BUF(rank+1) = normErrT
+      call MPI_ALLREDUCE
+     &         (
+     &          DSEND_BUF, DRECV_BUF, idum, MPI_DOUBLE,  
+     &          MPI_SUM, MPI_COMM_WORLD, err
+     &         )
+      normErrT = 0.0d0 
+      do i = 1, idum 
+        normErrT = normErrT+ DRECV_BUF(i)
+      enddo 
+      normErrT = sqrt(normErrT)
+
 
 
       if(rank==0)then
@@ -11646,6 +11755,9 @@ CONTRAITES DE COURRANTS
         endif
         if(getVarDOF(MP%SD%ED, 'E1', err)>0)then 
           write(6,*) 'NORME SUR E1  : ', normErrE(1)
+        endif
+        if(getVarDOF(MP%SD%ED, 'T', err)>0)then  
+          write(6,*) 'NORM SUR T   : ', normErrT
         endif
       endif 
 
